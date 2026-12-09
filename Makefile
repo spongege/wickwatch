@@ -1,0 +1,35 @@
+SHELL := /bin/bash
+APP := dist/Wickwatch.app
+ICONSET := .build/Wickwatch.iconset
+VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)
+ZIP := Wickwatch-$(VERSION)-macOS-$(shell uname -m).zip
+
+# Some standalone Command Line Tools installs keep Swift Testing macros in a subdirectory.
+TEST_PLUGIN_DIR := $(abspath $(dir $(shell xcrun --find swiftc))/../lib/swift/host/plugins/testing)
+ifneq ($(wildcard $(TEST_PLUGIN_DIR)/libTestingMacros.dylib),)
+TEST_FLAGS := -Xswiftc -plugin-path -Xswiftc "$(TEST_PLUGIN_DIR)"
+endif
+
+.PHONY: app check archive
+app:
+	swift build -c release -Xswiftc -gnone
+	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(ICONSET)"
+	cp "$$(swift build -c release --show-bin-path)/Wickwatch" "$(APP)/Contents/MacOS/Wickwatch"
+	strip -S "$(APP)/Contents/MacOS/Wickwatch"
+	cp Info.plist "$(APP)/Contents/Info.plist"
+	"$(APP)/Contents/MacOS/Wickwatch" --artwork .build/lantern.png
+	for size in 16 32 128 256 512; do \
+		sips -z $$size $$size .build/lantern.png --out "$(ICONSET)/icon_$${size}x$${size}.png" >/dev/null && \
+		sips -z $$((size*2)) $$((size*2)) .build/lantern.png --out "$(ICONSET)/icon_$${size}x$${size}@2x.png" >/dev/null || exit 1; \
+	done
+	iconutil -c icns "$(ICONSET)" -o "$(APP)/Contents/Resources/Wickwatch.icns"
+	codesign --force --sign - "$(APP)"
+	codesign --verify --strict "$(APP)"
+
+check:
+	swift test --disable-xctest $(TEST_FLAGS)
+	swift run Wickwatch --system-check
+
+archive: app
+	ditto -c -k --keepParent --norsrc "$(APP)" "dist/$(ZIP)"
+	cd dist && shasum -a 256 "$(ZIP)" > "$(ZIP).sha256"
