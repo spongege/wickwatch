@@ -9,7 +9,7 @@ Wickwatch is a small desktop lantern that keeps your Mac awake during a build, a
 ## Install
 
 1. Download the ZIP and its matching `.sha256` file from the same release. Choose `arm64` for Apple silicon or `x86_64` for an Intel Mac. The app requires macOS 14 or later.
-2. In the download directory, check the archive. For example, use `shasum -a 256 -c Wickwatch-0.3.0-macOS-arm64.zip.sha256` for the Apple silicon build.
+2. In the download directory, check the archive. For example, use `shasum -a 256 -c Wickwatch-0.3.1-macOS-arm64.zip.sha256` for the Apple silicon build.
 3. Unzip, move **Wickwatch.app** to Applications and open it. The lantern and menu bar icon appear. Manual sessions and agent detection start off on first launch.
 
 Release builds use an ad-hoc signature and do not have Apple notarization. macOS may ask you to authorize opening the downloaded app. [Apple’s guidance for downloaded apps](https://support.apple.com/en-us/102445)
@@ -27,6 +27,7 @@ The Session page’s **Copy CLI example** menu supplies ready-to-edit examples f
 
 ### Quick actions
 
+- Under **Shortcuts → Desktop lantern size**, choose 52, 68 (default), 83 (the original size), or 104 points. Changes apply immediately, keep an anchored edge in place, and preserve the size of the hover buttons. The selected size is saved on this Mac.
 - Hover over the lantern to start or stop the selected manual session, toggle the last enabled agent mode, or open the panel. Under **Shortcuts**, place the toolbar below, to the left, or to the right of the lantern. It adjusts near display edges.
 - Assign an action to any available screen corner. Dwell for half a second and leave before triggering again. Corners work on each display, skip drags and respect corners reserved by macOS. All four start disabled.
 - In the panel, use **⌘1–⌘4** to select Session, Agents, Connect or Shortcuts, and **Esc** to close. Open Wickwatch again in Finder to recover the controls even when the desktop lantern is hidden. The interface follows the system’s English or Chinese language preference and Reduce Motion setting.

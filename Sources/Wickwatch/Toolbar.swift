@@ -1,6 +1,42 @@
 import AppKit
 import SwiftUI
 
+enum LanternSize: Int, CaseIterable {
+    case compact = 52, small = 68, original = 83, large = 104
+
+    static let preference = "lanternSize"
+    var points: CGFloat { CGFloat(rawValue) }
+    var dimensions: CGSize { CGSize(width: points, height: points) }
+
+    static func saved(in prefs: UserDefaults) -> Self {
+        guard let raw = prefs.object(forKey: preference) as? Int, let size = Self(rawValue: raw) else { return .small }
+        return size
+    }
+
+    var title: String {
+        let name: String
+        switch self {
+        case .compact: name = tr("Compact", "紧凑")
+        case .small: name = tr("Small", "小号")
+        case .original: name = tr("Original", "原始")
+        case .large: name = tr("Large", "大号")
+        }
+        return name + " · \(rawValue) pt"
+    }
+
+    func frame(resizing previous: CGRect, in visible: CGRect) -> CGRect {
+        // Keep a docked edge when shrinking as well as growing. In the interior, keep the center.
+        func origin(minimum: CGFloat, maximum: CGFloat, lower: CGFloat, upper: CGFloat) -> CGFloat {
+            if minimum <= lower { return lower }
+            if maximum >= upper { return max(lower, upper - points) }
+            return max(lower, min((minimum + maximum - points) / 2, upper - points))
+        }
+        return CGRect(x: origin(minimum: previous.minX, maximum: previous.maxX, lower: visible.minX, upper: visible.maxX),
+                      y: origin(minimum: previous.minY, maximum: previous.maxY, lower: visible.minY, upper: visible.maxY),
+                      width: points, height: points)
+    }
+}
+
 enum ToolbarPlacement: String, CaseIterable {
     case below, left, right
 
@@ -34,19 +70,35 @@ enum ToolbarPlacement: String, CaseIterable {
 }
 
 extension Notification.Name {
+    static let wickwatchLanternResized = Notification.Name("WickwatchLanternResized")
     static let wickwatchToolbarMoved = Notification.Name("WickwatchToolbarMoved")
 }
 
 struct ToolbarSettings: View {
     private let prefs: UserDefaults
     @AppStorage private var placement: ToolbarPlacement
+    @AppStorage private var lanternSize: LanternSize?
+
+    private var sizeSelection: Binding<LanternSize> {
+        Binding(get: { lanternSize ?? .small }, set: { lanternSize = $0 })
+    }
 
     init(prefs: UserDefaults) {
         self.prefs = prefs
+        // An optional binding keeps absent legacy size keys absent until a real selection.
+        _lanternSize = AppStorage(LanternSize.preference, store: prefs)
         _placement = AppStorage(wrappedValue: .below, ToolbarPlacement.preference, store: prefs)
     }
 
     var body: some View {
+        Picker(tr("Desktop lantern size", "桌面提灯大小"), selection: sizeSelection) {
+            ForEach(LanternSize.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.menu)
+        .onChange(of: lanternSize) {
+            NotificationCenter.default.post(name: .wickwatchLanternResized, object: prefs)
+        }
+        Divider()
         Picker(tr("Lantern toolbar", "提灯操作栏位置"), selection: $placement) {
             ForEach(ToolbarPlacement.allCases, id: \.self) { Text($0.title).tag($0) }
         }

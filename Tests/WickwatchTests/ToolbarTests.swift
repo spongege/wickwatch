@@ -3,6 +3,54 @@ import Testing
 @testable import Wickwatch
 
 struct ToolbarTests {
+    @Test func sizePreferenceDefaultsAndRoundTripsWithoutAffectingOtherSuites() throws {
+        let firstName = "WickwatchTests.lantern." + UUID().uuidString
+        let otherName = "WickwatchTests.lantern." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: firstName))
+        let other = try #require(UserDefaults(suiteName: otherName))
+        defer { prefs.removePersistentDomain(forName: firstName); other.removePersistentDomain(forName: otherName) }
+        #expect(LanternSize.saved(in: prefs) == .small)
+        for invalid in [0, -1, 999] {
+            prefs.set(invalid, forKey: LanternSize.preference)
+            #expect(LanternSize.saved(in: prefs) == .small)
+        }
+        prefs.set("broken", forKey: LanternSize.preference)
+        #expect(LanternSize.saved(in: prefs) == .small)
+        for size in LanternSize.allCases {
+            prefs.set(size.rawValue, forKey: LanternSize.preference)
+            #expect(LanternSize.saved(in: prefs) == size)
+            #expect(LanternSize.saved(in: other) == .small)
+        }
+    }
+
+    @Test func resizingPreservesCenterOrDockedEdgesOnAnOffsetDisplay() {
+        let screen = CGRect(x: -1440, y: 120, width: 1440, height: 872)
+        let original = CGRect(x: -720, y: 555, width: 83, height: 83)
+        for size in LanternSize.allCases {
+            let middle = size.frame(resizing: original, in: screen)
+            #expect(middle.size == size.dimensions)
+            #expect(middle.midX == original.midX && middle.midY == original.midY)
+            for right in [false, true] {
+                for top in [false, true] {
+                    let corner = CGRect(x: right ? screen.maxX - 83 : screen.minX,
+                                        y: top ? screen.maxY - 83 : screen.minY, width: 83, height: 83)
+                    let resized = size.frame(resizing: corner, in: screen)
+                    #expect(screen.contains(resized))
+                    #expect(right ? resized.maxX == screen.maxX : resized.minX == screen.minX)
+                    #expect(top ? resized.maxY == screen.maxY : resized.minY == screen.minY)
+                    for placement in ToolbarPlacement.allCases {
+                        let toolbar = placement.frame(nextTo: resized, in: screen)
+                        #expect(toolbar.size == placement.size)
+                        #expect(screen.contains(toolbar) && toolbar.intersection(resized).isEmpty)
+                    }
+                }
+            }
+            let disconnected = size.frame(resizing: original.offsetBy(dx: 5000, dy: -2000), in: screen)
+            #expect(screen.contains(disconnected))
+            #expect(disconnected.maxX == screen.maxX && disconnected.minY == screen.minY)
+        }
+    }
+
     @Test func respectsThePreferredSideWhenThereIsRoom() {
         let screen = CGRect(x: -1512, y: 150, width: 1512, height: 944)
         let lamp = CGRect(x: -900, y: 600, width: 83, height: 83)

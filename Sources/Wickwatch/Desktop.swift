@@ -19,7 +19,8 @@ final class LampPanel: NSPanel {
     init(model: LampState) {
         self.model = model
         prefs = model.prefs
-        super.init(contentRect: NSRect(x: 0, y: 0, width: 83, height: 83),
+        let size = LanternSize.saved(in: model.prefs)
+        super.init(contentRect: CGRect(origin: .zero, size: size.dimensions),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         backgroundColor = .clear
         isOpaque = false
@@ -29,16 +30,36 @@ final class LampPanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         let lamp = HoverHostingView(rootView: DeskLamp(model: model) { [weak self] in self?.openControls?() })
+        lamp.sizingOptions = []
         lamp.hoverChanged = { [weak self] inside in self?.setLampHover(inside) }
         contentView = lamp
 
         NotificationCenter.default.addObserver(self, selector: #selector(toolbarPlacementDidChange(_:)),
                                                name: .wickwatchToolbarMoved, object: prefs)
-        let area = NSScreen.main?.visibleFrame ?? .zero
-        var origin = CGPoint(x: area.maxX - 110, y: area.minY + 26)
-        if let coord = prefs.string(forKey: "origin") { origin = NSPointFromString(coord) }
-        setFrameOrigin(origin)
-        fitScreen()
+        NotificationCenter.default.addObserver(self, selector: #selector(lanternSizeDidChange),
+                                               name: .wickwatchLanternResized, object: prefs)
+        guard let main = NSScreen.main else { return }
+        let mainBounds = main.visibleFrame
+        var initial = CGRect(x: mainBounds.maxX - size.points - 27, y: mainBounds.minY + 26,
+                             width: size.points, height: size.points)
+        var target = main
+        var migratedOrigin = false
+        if let coord = prefs.string(forKey: "origin") {
+            let saved = NSPointFromString(coord)
+            if saved.x.isFinite && saved.y.isFinite {
+                // Earlier versions saved the origin of an 83-point square without a size key.
+                migratedOrigin = prefs.object(forKey: LanternSize.preference) == nil
+                let previousSize = migratedOrigin ? LanternSize.original : size
+                initial = CGRect(origin: saved, size: previousSize.dimensions)
+                let center = CGPoint(x: initial.midX, y: initial.midY)
+                target = NSScreen.screens.first { $0.frame.contains(center) } ?? main
+            }
+        }
+        setFrame(size.frame(resizing: initial, in: target.visibleFrame), display: false)
+        if migratedOrigin {
+            prefs.set(NSStringFromPoint(frame.origin), forKey: "origin")
+            prefs.set(size.rawValue, forKey: LanternSize.preference)
+        }
     }
     private func makeToolbar() -> NSPanel {
         let toolbarPanel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
@@ -75,6 +96,19 @@ final class LampPanel: NSPanel {
         guard let bounds = lampScreen?.visibleFrame else { return }
         setFrameOrigin(NSPoint(x: max(bounds.minX, min(frame.minX, bounds.maxX - frame.width)),
                                y: max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))))
+        if let toolbarPanel, toolbarPanel.isVisible { repositionToolbar(toolbarPanel) }
+    }
+
+    @objc private func lanternSizeDidChange() {
+        guard let bounds = lampScreen?.visibleFrame else { return }
+        let next = LanternSize.saved(in: prefs).frame(resizing: frame, in: bounds)
+        let previousOrigin = frame.origin
+        setFrame(next, display: true)
+        if pressed {
+            downOrigin.x += frame.minX - previousOrigin.x
+            downOrigin.y += frame.minY - previousOrigin.y
+        }
+        prefs.set(NSStringFromPoint(frame.origin), forKey: "origin")
         if let toolbarPanel, toolbarPanel.isVisible { repositionToolbar(toolbarPanel) }
     }
 
@@ -140,6 +174,7 @@ final class LampPanel: NSPanel {
             pressed = false
             if dragged {
                 fitScreen()
+                prefs.set(LanternSize.saved(in: prefs).rawValue, forKey: LanternSize.preference)
                 prefs.set(NSStringFromPoint(frame.origin), forKey: "origin")
                 overLamp = frame.contains(NSEvent.mouseLocation)
                 updateHover()
@@ -346,35 +381,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func checkToolbar() -> Bool {
         guard let lamp = lantern, let bounds = lamp.screen?.visibleFrame else { return false }
-        for placement in ToolbarPlacement.allCases {
-            model.prefs.set(placement.rawValue, forKey: ToolbarPlacement.preference)
-            NotificationCenter.default.post(name: .wickwatchToolbarMoved, object: model.prefs)
-            lamp.setLampHover(true)
-            let expected = placement.frame(nextTo: lamp.frame, in: bounds)
-            guard let actual = lamp.toolbarFrame, bounds.contains(actual),
-                  abs(actual.minX - expected.minX) <= 1, abs(actual.minY - expected.minY) <= 1,
-                  actual.size == expected.size else {
-                print("Toolbar \(placement.rawValue): expected \(expected), actual \(String(describing: lamp.toolbarFrame))")
+        guard lamp.frame.size == LanternSize.small.dimensions else { return false }
+        lamp.setLampHover(true)
+        for size in LanternSize.allCases {
+            model.prefs.set(size.rawValue, forKey: LanternSize.preference)
+            let expectedLamp = size.frame(resizing: lamp.frame, in: bounds)
+            NotificationCenter.default.post(name: .wickwatchLanternResized, object: model.prefs)
+            guard lamp.frame.size == size.dimensions, bounds.contains(lamp.frame),
+                  abs(lamp.frame.midX - expectedLamp.midX) <= 1, abs(lamp.frame.midY - expectedLamp.midY) <= 1,
+                  lamp.contentView?.bounds.size == size.dimensions, lamp.toolbarFrame != nil else {
+                print("Lantern size \(size.rawValue): expected \(expectedLamp), actual \(lamp.frame)")
                 return false
             }
+            for placement in ToolbarPlacement.allCases {
+                model.prefs.set(placement.rawValue, forKey: ToolbarPlacement.preference)
+                NotificationCenter.default.post(name: .wickwatchToolbarMoved, object: model.prefs)
+                let expected = placement.frame(nextTo: lamp.frame, in: bounds)
+                guard let actual = lamp.toolbarFrame, bounds.contains(actual),
+                      abs(actual.minX - expected.minX) <= 1, abs(actual.minY - expected.minY) <= 1,
+                      actual.size == expected.size else {
+                    print("Toolbar \(placement.rawValue): expected \(expected), actual \(String(describing: lamp.toolbarFrame))")
+                    return false
+                }
+            }
         }
+        let savedFrame = lamp.frame
         model.companion = false
         guard lamp.toolbarFrame == nil, !lamp.isVisible, lantern == nil else { return false }
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         guard panel?.isVisible == true else { return false }
         model.companion = true
+        guard let restored = lantern, restored.frame.size == savedFrame.size,
+              abs(restored.frame.minX - savedFrame.minX) <= 1, abs(restored.frame.minY - savedFrame.minY) <= 1 else { return false }
         lantern?.setLampHover(true)
         lantern?.openControls?()
         return lantern?.isVisible == true && panel?.isVisible == true && lantern?.toolbarFrame == nil
     }
 
     private func checkInterface() async {
-        guard panel == nil, checkToolbar(), let window = panel, item.button?.image != nil else {
-            print("UI check failed: toolbar placement, desktop visibility, menu icon or reopen")
-            exit(1)
-        }
+        guard panel == nil else { print("UI check failed: controls visible on launch"); exit(1) }
         model.toggleManualSession()
         guard model.active else { print("UI check failed: manual power assertion"); exit(1) }
+        guard checkToolbar(), let window = panel, item.button?.image != nil, model.active else {
+            print("UI check failed: live lantern size, toolbar placement, visibility, menu icon, reopen or session continuity")
+            exit(1)
+        }
         for page in [PanelPage.agents, .connect, .shortcuts, .session] {
             let digit = String(page.rawValue)
             guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
@@ -433,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.cancel()
         guard !model.active else { print("UI check failed: assertion release"); exit(1) }
-        print("UI check: toolbar placement, hidden lantern recovery, four page shortcuts and renders, outside click, child interaction, deactivation callback, reopen with draft, assertion release: OK")
+        print("UI check: four live lantern sizes, toolbar placement, hidden lantern recovery, four page shortcuts and renders, outside click, child interaction, deactivation callback, reopen with draft, assertion release: OK")
         NSApp.terminate(nil)
     }
 }
