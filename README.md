@@ -70,6 +70,6 @@ open dist/Wickwatch.app
 make benchmark               # release scanner workload and live desktop samples
 ```
 
-`make ui-check` exercises the panel on a logged-in Mac and writes a native capture to `.build/panel.png`. `PERF_SECONDS=600 make benchmark` increases sampling time to ten minutes per scenario. CI builds and checks both Mac architectures. [Measurement method and results](docs/performance.md)
+`make ui-check` exercises the panel on a logged-in Mac and writes a native capture to `.build/panel.png`. `PERF_SECONDS=600 make benchmark` increases sampling time to ten minutes per scenario. Branch CI tests both architectures on native runners. Tag packaging uses one Mac to cross-build the two ZIPs and verify their signatures, versions and architecture slices. [Measurement method and results](docs/performance.md)
 
 [Design study — try the proposed lamp and tab transitions offline](docs/design/README.md)

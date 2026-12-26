@@ -2,7 +2,8 @@ SHELL := /bin/bash
 APP := dist/Wickwatch.app
 ICONSET := .build/Wickwatch.iconset
 VERSION := $(shell /usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)
-ZIP := Wickwatch-$(VERSION)-macOS-$(shell uname -m).zip
+ARCH ?= $(shell uname -m)
+ZIP := Wickwatch-$(VERSION)-macOS-$(ARCH).zip
 
 # Some standalone Command Line Tools installs keep Swift Testing macros in a subdirectory.
 TEST_PLUGIN_DIR := $(abspath $(dir $(shell xcrun --find swiftc))/../lib/swift/host/plugins/testing)
@@ -14,9 +15,9 @@ endif
 PERF_SECONDS ?= 60
 CHECK_DESKTOP ?= 1
 app:
-	swift build -c release -Xswiftc -gnone
+	swift build -c release --arch "$(ARCH)" -Xswiftc -gnone
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(ICONSET)"
-	cp "$$(swift build -c release --show-bin-path)/Wickwatch" "$(APP)/Contents/MacOS/Wickwatch"
+	cp "$$(swift build -c release --arch "$(ARCH)" --show-bin-path)/Wickwatch" "$(APP)/Contents/MacOS/Wickwatch"
 	strip -S "$(APP)/Contents/MacOS/Wickwatch"
 	cp Info.plist "$(APP)/Contents/Info.plist"
 	for size in 16 32 128 256 512; do \
@@ -57,7 +58,11 @@ verify-archive:
 	app="$$scratch/Wickwatch.app"; exe="$$app/Contents/MacOS/Wickwatch"; \
 	codesign --verify --strict "$$app"; \
 	test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$$app/Contents/Info.plist")" = "$(VERSION)"; \
-	lipo "$$exe" -verify_arch "$$(uname -m)"; \
+	lipo "$$exe" -verify_arch "$(ARCH)"; \
+	if test "$(ARCH)" != "$$(uname -m)"; then \
+	    echo "Cross-built $(ARCH) archive passed checksum, version, signature and architecture verification."; \
+	    exit 0; \
+	fi; \
 	"$$exe" --system-check; \
 	python3 Tests/CLI/wait_pid.py "$$exe"; \
 	python3 Tests/CLI/timed.py "$$exe"; \

@@ -70,6 +70,6 @@ open dist/Wickwatch.app
 make benchmark               # Release 模式扫描基准和真实桌面采样
 ```
 
-`make ui-check` 在已登录的 Mac 桌面验证面板，并将实机截图保存到 `.build/panel.png`。`PERF_SECONDS=600 make benchmark` 可将每个场景的采样时间延长至十分钟。CI 对两种 Mac 架构分别构建和验证。[测量方法及结果](docs/performance.md)
+`make ui-check` 在已登录的 Mac 桌面验证面板，并将实机截图保存到 `.build/panel.png`。`PERF_SECONDS=600 make benchmark` 可将每个场景的采样时间延长至十分钟。分支 CI 在两种原生架构上测试。标签发布在同一台 Mac 上交叉构建两个 ZIP，并分别复核签名、版本和二进制架构。[测量方法及结果](docs/performance.md)
 
 [交互研究：离线体验提灯与页签转场原型](docs/design/README.md)
