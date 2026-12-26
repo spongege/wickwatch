@@ -27,9 +27,13 @@ jobs:
       - name: Build and sign the archive
         run: .github/scripts/check-archive.sh archive
       - name: Extract and exercise the signed app
+        # Hosted Intel VMs abort in MTLLoader when SwiftUI renders without a Metal device.
+        env:
+          CHECK_DESKTOP: ${{ matrix.runner == 'macos-15-intel' && '0' || '1' }}
         shell: bash
         run: .github/scripts/check-archive.sh verify-archive
       - name: Record closed-panel CPU and memory
+        if: matrix.runner != 'macos-15-intel'
         run: python3 Tests/Performance/desktop.py dist/Wickwatch.app --seconds 15 --scenario idle
       - uses: actions/upload-artifact@v4
         if: startsWith(github.ref, 'refs/tags/')

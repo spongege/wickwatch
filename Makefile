@@ -12,6 +12,7 @@ endif
 
 .PHONY: app check archive ui-check benchmark verify-archive refresh-artwork
 PERF_SECONDS ?= 60
+CHECK_DESKTOP ?= 1
 app:
 	swift build -c release -Xswiftc -gnone
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(ICONSET)"
@@ -60,5 +61,9 @@ verify-archive:
 	"$$exe" --system-check; \
 	python3 Tests/CLI/wait_pid.py "$$exe"; \
 	python3 Tests/CLI/timed.py "$$exe"; \
-	"$$exe" --ui-check .build/panel.png; \
-	python3 -B Tests/Performance/agent_lifecycle.py "$$app"
+	if test "$(CHECK_DESKTOP)" = 1; then \
+	    "$$exe" --ui-check .build/panel.png; \
+	    python3 -B Tests/Performance/agent_lifecycle.py "$$app"; \
+	else \
+	    echo "Desktop rendering and post-close GUI lifecycle require a graphical Mac."; \
+	fi

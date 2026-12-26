@@ -63,6 +63,10 @@ The final release candidate passed 44 Swift tests in seven suites on the M3 Pro.
 
 最终候选包在 M3 Pro 上通过七组共 44 项 Swift 测试。解包后验证了四个页面、三种工具栏位置、系统与屏幕唤醒请求、命令/PID/限时守候、异常输入和取消。切换到另一款原生应用后，控制面板收起，仅保留 83 点宽的桌面提灯；通过 Launch Services 再次打开可恢复面板。独立原生测试验证了菜单栏按钮、菜单跟踪、弹层和 Esc。点外关闭回调在进程内验证，这台 Mac 未授予全局输入自动化权限，未注入真实桌面点击。电量、热保护及系统时间变化通过测试覆盖，未修改设备时钟或电池状态。
 
+GitHub’s hosted Intel macOS 15 VM aborted in the Metal loader when SwiftUI tried to render a window. Its CI job exercises CPU-only tests, code signing, ZIP extraction, architecture/version checks and the real command-line power assertions. `make verify-archive` on a graphical Mac includes the full UI and agent lifecycle tests by default. Both arm64 and x86_64 packages were exercised on the M3 Pro, the latter under Rosetta.
+
+GitHub 托管的 macOS 15 Intel 虚拟机在 SwiftUI 绘制窗口时触发 Metal 驱动断言。该 CI 任务执行非窗口测试、签名、ZIP 解包、架构和版本检查，以及真实命令行唤醒请求验证。在图形桌面上运行 `make verify-archive` 默认包含完整 UI 和 Agent 生命周期测试。两种架构的安装包均在 M3 Pro 上验证，x86_64 包通过 Rosetta 执行。
+
 ## Reproduce · 复现方法
 
 On a logged-in Mac, run the following commands from the repository root. The desktop probe copies and re-signs the app under a unique temporary bundle ID, controls its own test process, checks its power assertion and removes the test preferences on exit. It leaves your installed app and saved settings in place.
