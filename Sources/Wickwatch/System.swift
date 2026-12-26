@@ -2,7 +2,6 @@ import AppKit
 import CoreGraphics
 import IOKit.pwr_mgt
 import IOKit.ps
-import SystemConfiguration
 
 func tr(_ english: String, _ chinese: String) -> String {
     Locale.preferredLanguages.first?.hasPrefix("zh") == true ? chinese : english
@@ -62,10 +61,5 @@ enum Mac {
                   let capacity = values[kIOPSMaxCapacityKey] as? Double, capacity > 0 else { return false }
             return charge / capacity <= 0.20
         }
-    }
-
-    static var sharingURL: URL? {
-        guard let name = SCDynamicStoreCopyLocalHostName(nil) as String? else { return nil }
-        return RemoteAddress.url(host: name + ".local")
     }
 }

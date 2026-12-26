@@ -29,6 +29,7 @@ app:
 check:
 	swift test --disable-xctest $(TEST_FLAGS)
 	swift run Wickwatch --system-check
+	python3 Tests/CLI/wait_pid.py "$$(swift build --show-bin-path)/Wickwatch"
 
 archive: app
 	ditto -c -k --keepParent --norsrc "$(APP)" "dist/$(ZIP)"

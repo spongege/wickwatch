@@ -2,6 +2,7 @@ import Foundation
 
 enum WatchMode: String, CaseIterable { case off, activity, presence }
 enum Hold: String, Equatable { case none, manual, agents, grace }
+enum SessionLength: Int { case short = 25, hour = 60, unlimited = 0, custom = -1 }
 
 struct ProcessRow: Equatable {
     let pid: Int
@@ -65,6 +66,16 @@ struct WatchPolicy {
 
     mutating func cancelManual() { manualUntil = nil; pendingMinutes = nil }
     mutating func resetSignal() { lastSignal = nil }
+
+    func canExtend(at now: Date) -> Bool {
+        guard let manualUntil else { return false }
+        return manualUntil > now && manualUntil != .distantFuture
+    }
+
+    mutating func addQuarterHour(now: Date) {
+        guard canExtend(at: now), let end = manualUntil else { return }
+        manualUntil = end.addingTimeInterval(15 * 60)
+    }
 
     mutating func tick(now: Date, idle: TimeInterval, mode: WatchMode, signal: Bool, protected: Bool) -> Hold {
         if let minutes = pendingMinutes, idle >= 300 {

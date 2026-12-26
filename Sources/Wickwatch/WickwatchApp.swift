@@ -5,6 +5,9 @@ import Darwin
 struct WickwatchApp {
     @MainActor static func main() {
         let arguments = Array(CommandLine.arguments.dropFirst())
+        if arguments.first == "--wait-pid" {
+            exit(ProcessWatch.run(arguments.dropFirst()))
+        }
         if arguments.first == "--run" {
             guard arguments.count > 1 else {
                 FileHandle.standardError.write(Data("Usage: Wickwatch --run COMMAND [ARG ...]\n".utf8))
@@ -32,7 +35,7 @@ struct WickwatchApp {
         }
         let smoke = arguments.first == "--ui-check" && arguments.count <= 2
         guard smoke || arguments.isEmpty else {
-            print("Wickwatch | --run COMMAND [ARG ...] | --system-check | --ui-check")
+            print("Wickwatch | --run COMMAND [ARG ...] | --wait-pid PID | --system-check | --ui-check")
             exit(arguments == ["--help"] ? 0 : 64)
         }
         let app = NSApplication.shared

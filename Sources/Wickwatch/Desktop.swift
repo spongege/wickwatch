@@ -5,8 +5,15 @@ import SwiftUI
 final class LampPanel: NSPanel {
     let prefs: UserDefaults
     var onTap: (() -> Void)?
+    var openControls: (() -> Void)?
+    private let toolbarPanel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                       backing: .buffered, defer: false)
+    private var overLamp = false
+    private var overToolbar = false
+    private var hideTask: Task<Void, Never>?
     private var downPoint = NSPoint.zero
     private var downOrigin = NSPoint.zero
+    private var pressed = false
     private var dragged = false
 
     init(model: LampState) {
@@ -20,23 +27,85 @@ final class LampPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        contentView = NSHostingView(rootView: DeskLamp(model: model))
+        let lamp = HoverHostingView(rootView: DeskLamp(model: model) { [weak self] in self?.openControls?() })
+        lamp.hoverChanged = { [weak self] inside in self?.setLampHover(inside) }
+        contentView = lamp
+
+        toolbarPanel.backgroundColor = .clear
+        toolbarPanel.isOpaque = false
+        toolbarPanel.level = level
+        toolbarPanel.hidesOnDeactivate = false
+        toolbarPanel.becomesKeyOnlyIfNeeded = true
+        toolbarPanel.isReleasedWhenClosed = false
+        toolbarPanel.collectionBehavior = collectionBehavior
+        let buttons = HoverHostingView(rootView: LanternToolbar(model: model) { [weak self] in self?.openControls?() })
+        buttons.sizingOptions = []
+        buttons.hoverChanged = { [weak self] inside in
+            self?.overToolbar = inside
+            self?.updateHover()
+        }
+        toolbarPanel.contentView = buttons
+        NotificationCenter.default.addObserver(self, selector: #selector(toolbarPlacementDidChange(_:)),
+                                               name: .wickwatchToolbarMoved, object: prefs)
         let area = NSScreen.main?.visibleFrame ?? .zero
         var origin = CGPoint(x: area.maxX - 110, y: area.minY + 26)
         if let coord = prefs.string(forKey: "origin") { origin = NSPointFromString(coord) }
         setFrameOrigin(origin)
         fitScreen()
     }
-    func fitScreen() {
+    private var lampScreen: NSScreen? {
         let center = NSPoint(x: frame.midX, y: frame.midY)
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(center) }) ?? NSScreen.main else { return }
-        let bounds = screen.visibleFrame
+        return NSScreen.screens.first { $0.frame.contains(center) } ?? screen ?? NSScreen.main
+    }
+    var toolbarFrame: CGRect? { toolbarPanel.isVisible ? toolbarPanel.frame : nil }
+
+    func setLampHover(_ inside: Bool) {
+        overLamp = inside
+        updateHover()
+    }
+
+    func fitScreen() {
+        guard let bounds = lampScreen?.visibleFrame else { return }
         setFrameOrigin(NSPoint(x: max(bounds.minX, min(frame.minX, bounds.maxX - frame.width)),
                                y: max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))))
+        if toolbarPanel.isVisible { repositionToolbar() }
+    }
+
+    @objc private func toolbarPlacementDidChange(_ notification: Notification) {
+        if toolbarPanel.isVisible { repositionToolbar() }
+    }
+
+    private func repositionToolbar() {
+        guard let bounds = lampScreen?.visibleFrame else { return }
+        let placement = ToolbarPlacement(rawValue: prefs.string(forKey: ToolbarPlacement.preference) ?? "") ?? .below
+        toolbarPanel.setFrame(placement.frame(nextTo: frame, in: bounds), display: true)
+    }
+
+    private func updateHover() {
+        hideTask?.cancel()
+        if overLamp || overToolbar {
+            guard isVisible, !pressed, !toolbarPanel.isVisible, NSEvent.pressedMouseButtons == 0 else { return }
+            repositionToolbar()
+            toolbarPanel.orderFrontRegardless()
+        } else if toolbarPanel.isVisible {
+            hideTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(180))
+                if !Task.isCancelled { self?.dismissToolbar() }
+            }
+        }
+    }
+
+    func dismissToolbar() {
+        hideTask?.cancel()
+        overToolbar = false
+        overLamp = false
+        toolbarPanel.orderOut(nil)
     }
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
+            pressed = true
+            dismissToolbar()
             downPoint = NSEvent.mouseLocation
             downOrigin = frame.origin
             dragged = false
@@ -46,7 +115,13 @@ final class LampPanel: NSPanel {
             if hypot(dx, dy) >= 3 { dragged = true }
             if dragged { setFrameOrigin(NSPoint(x: downOrigin.x + dx, y: downOrigin.y + dy)) }
         case .leftMouseUp:
-            if dragged { fitScreen(); prefs.set(NSStringFromPoint(frame.origin), forKey: "origin") }
+            pressed = false
+            if dragged {
+                fitScreen()
+                prefs.set(NSStringFromPoint(frame.origin), forKey: "origin")
+                overLamp = frame.contains(NSEvent.mouseLocation)
+                updateHover()
+            }
             else { onTap?() }
         default: super.sendEvent(event)
         }
@@ -55,10 +130,14 @@ final class LampPanel: NSPanel {
 
 struct DeskLamp: View {
     @ObservedObject var model: LampState
+    let openControls: () -> Void
     var body: some View {
-        Lantern(lit: model.active)
-            .accessibilityElement().accessibilityLabel(Text("Wickwatch · " + model.headline))
-            .help(tr("Click for controls. Drag to move.", "单击打开控制面板，拖动可移动。"))
+        ZStack { Lantern(lit: model.active) }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text("Wickwatch · " + model.headline))
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction { openControls() }
+            .help(tr("Hover for quick actions. Click for controls. Drag to move.", "悬停显示快捷操作，单击打开控制面板，拖动可移动。"))
     }
 }
 
@@ -92,6 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let smoke: Bool
     private var item: NSStatusItem!
     private var lantern: LampPanel!
+    private var hotCorners: HotCornerMonitor?
     private let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .utilityWindow],
                                 backing: .buffered, defer: false)
     var previewPath: String?
@@ -110,16 +190,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panel.contentViewController = NSHostingController(rootView: ControlPanel(model: model))
         lantern = LampPanel(model: model)
         lantern.onTap = { [weak self] in self?.showControls(fromLantern: true) }
+        lantern.openControls = { [weak self] in self?.showControls(fromLantern: true, toggle: false) }
         model.companionChanged = { [weak self] in self?.syncLantern() }
         model.appearanceChanged = { [weak self] in self?.syncStatus() }
         syncLantern()
+        hotCorners = HotCornerMonitor(prefs: model.prefs) { [weak self] action in
+            guard let self else { return }
+            switch action {
+            case .none: break
+            case .toggleManual: model.toggleManualSession()
+            case .toggleAgents: model.toggleAgentWatch()
+            case .showPanel: showControls(fromLantern: model.companion, toggle: false)
+            }
+        }
+        hotCorners?.start()
         model.launch()
         if smoke {
+            let toolbarOK = checkToolbar()
             model.start(minutes: 1, delayed: false)
-            showControls(fromLantern: true)
+            lantern.openControls?()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [self] in
                 print("UI check: panel=\(panel.isVisible) lantern=\(lantern.isVisible) icon=\(item.button?.image != nil) awake=\(model.active)")
-                let ok = panel.isVisible && lantern.isVisible && item.button?.image != nil && model.active
+                let ok = toolbarOK && panel.isVisible && lantern.isVisible && item.button?.image != nil && model.active
                 var captured = true
                 if let previewPath, let view = panel.contentView {
                     view.layoutSubtreeIfNeeded()
@@ -136,10 +228,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
     }
+    private func checkToolbar() -> Bool {
+        guard let bounds = lantern.screen?.visibleFrame else { return false }
+        var ok = true
+        for placement in ToolbarPlacement.allCases {
+            model.prefs.set(placement.rawValue, forKey: ToolbarPlacement.preference)
+            NotificationCenter.default.post(name: .wickwatchToolbarMoved, object: model.prefs)
+            lantern.setLampHover(true)
+            let expected = placement.frame(nextTo: lantern.frame, in: bounds)
+            guard let actual = lantern.toolbarFrame, bounds.contains(actual),
+                  abs(actual.minX - expected.minX) <= 1, abs(actual.minY - expected.minY) <= 1,
+                  actual.size == expected.size else {
+                print("Toolbar \(placement.rawValue): expected \(expected), actual \(String(describing: lantern.toolbarFrame))")
+                ok = false
+                continue
+            }
+        }
+        model.companion = false
+        ok = ok && lantern.toolbarFrame == nil && !lantern.isVisible
+        model.companion = true
+        lantern.setLampHover(true)
+        lantern.openControls?()
+        ok = ok && panel.isVisible && lantern.toolbarFrame == nil
+        print("Lantern toolbar: three placements, screen bounds, hide lantern, open controls: \(ok ? "OK" : "FAILED")")
+        return ok
+    }
     func applicationDidChangeScreenParameters(_ notification: Notification) { lantern?.fitScreen() }
-    func applicationWillTerminate(_ notification: Notification) { model.stop() }
+    func applicationWillTerminate(_ notification: Notification) { hotCorners?.stop(); model.stop() }
     private func syncLantern() {
-        if model.companion { lantern.orderFrontRegardless() } else { lantern.orderOut(nil) }
+        if model.companion { lantern.orderFrontRegardless() }
+        else { lantern.dismissToolbar(); lantern.orderOut(nil) }
     }
     private func syncStatus() {
         if shownState != model.active {
@@ -151,8 +269,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
     @objc func togglePanel() { showControls(fromLantern: false) }
 
-    private func showControls(fromLantern: Bool) {
-        if panel.isVisible { panel.orderOut(nil); return }
+    private func showControls(fromLantern: Bool, toggle: Bool = true) {
+        lantern.dismissToolbar()
+        if toggle && panel.isVisible { panel.orderOut(nil); return }
         let buttonWindow = item.button?.window
         let anchor = fromLantern ? lantern.frame : (buttonWindow?.frame ?? lantern.frame)
         let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main

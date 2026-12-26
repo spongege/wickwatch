@@ -18,7 +18,14 @@ final class LampState: ObservableObject {
     @Published private(set) var scanFailed = false
     @Published private(set) var now = Date()
     @Published private(set) var lastSession: TimeInterval?
+    @Published var sessionLength: SessionLength { didSet { prefs.set(sessionLength.rawValue, forKey: "sessionLength") } }
+    @Published var customMinutes: Int { didSet {
+        if (1...720).contains(customMinutes) { prefs.set(customMinutes, forKey: "customMinutes") }
+    }}
+    @Published var startWhenIdle: Bool { didSet { prefs.set(startWhenIdle, forKey: "startWhenIdle") } }
     @Published var mode: WatchMode { didSet {
+        let lastEnabled = mode == .off ? oldValue : mode
+        if lastEnabled != .off { prefs.set(lastEnabled.rawValue, forKey: "lastWatchMode") }
         prefs.set(mode.rawValue, forKey: "mode")
         resetWatch()
     }}
@@ -35,9 +42,18 @@ final class LampState: ObservableObject {
     var waiting: Bool { policy.pendingMinutes != nil }
     var manual: Bool { end != nil || waiting }
     var active: Bool { hold != .none && error.isEmpty }
+    var canExtend: Bool { policy.canExtend(at: now) }
+    var selectedMinutes: Int? {
+        if sessionLength == .custom { return (1...720).contains(customMinutes) ? customMinutes : nil }
+        return sessionLength.rawValue
+    }
 
     init(prefs: UserDefaults = .standard) {
         self.prefs = prefs
+        sessionLength = (prefs.object(forKey: "sessionLength") as? Int).flatMap(SessionLength.init(rawValue:)) ?? .short
+        let savedMinutes = prefs.integer(forKey: "customMinutes")
+        customMinutes = (1...720).contains(savedMinutes) ? savedMinutes : 45
+        startWhenIdle = prefs.bool(forKey: "startWhenIdle")
         mode = WatchMode(rawValue: prefs.string(forKey: "mode") ?? "") ?? .off
         keepDisplay = prefs.bool(forKey: "display")
         protect = (prefs.object(forKey: "protect") as? Bool) ?? true
@@ -68,6 +84,16 @@ final class LampState: ObservableObject {
         refresh()
     }
     func cancel() { policy.cancelManual(); refresh() }
+
+    func toggleManualSession() {
+        if manual { cancel() }
+        else if let selectedMinutes { start(minutes: selectedMinutes, delayed: startWhenIdle) }
+    }
+
+    func addQuarterHour() {
+        policy.addQuarterHour(now: Date())
+        refresh()
+    }
 
     private func resetWatch() {
         generation += 1
