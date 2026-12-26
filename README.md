@@ -70,3 +70,5 @@ make benchmark               # release scanner workload and live desktop samples
 ```
 
 `make ui-check` exercises the panel on a logged-in Mac and writes a native capture to `.build/panel.png`. `PERF_SECONDS=600 make benchmark` increases sampling time to ten minutes per scenario. CI builds and checks both Mac architectures. [Measurement method and results](docs/performance.md)
+
+[Design study — try the proposed lamp and tab transitions offline](docs/design/README.md)

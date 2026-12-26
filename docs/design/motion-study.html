@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Wickwatch 守芯 · 面板交互预览</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --canvas: #111719; --surface: #20292b; --raised: #2b3537; --line: #455255;
+      --text: #eff3ef; --muted: #b0bebb; --aqua: #9de1d3; --copper: #edb378;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      --mono: ui-monospace, SFMono-Regular, Consolas, monospace;
+      --quick: 125ms; --slide: 170ms; --light: 195ms;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      :root:not([data-motion="full"]) { --quick: 0ms; --slide: 0ms; --light: 0ms; }
+    }
+    :root[data-motion="reduced"] { --quick: 0ms; --slide: 0ms; --light: 0ms; }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body { margin: 0; background: var(--canvas); color: var(--text); font: 15px/1.55 var(--sans); }
+    button, select, input { font: inherit; }
+    button, select { cursor: pointer; }
+    button { color: inherit; }
+    button:disabled { cursor: default; }
+    :focus-visible, input:focus-visible + span { outline: 2px solid var(--aqua); outline-offset: 3px; }
+    main { width: min(960px, calc(100% - 3rem)); margin: 0 auto; padding: clamp(24px, 5vh, 56px) 0 24px; }
+    .masthead { display: flex; align-items: end; justify-content: space-between; gap: 18px; margin-bottom: 24px; }
+    .wordmark { display: flex; align-items: center; gap: 9px; color: var(--copper); font: 650 13px/1 var(--mono); letter-spacing: .18em; }
+    .wordmark::before { content: ""; width: 9px; height: 9px; border-radius: 50%; border: 2px solid var(--copper); }
+    h1 { margin: 10px 0 0; font-size: clamp(25px, 3.6vw, 36px); line-height: 1.28; font-weight: 620; letter-spacing: -.035em; }
+    .motion { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 13px; white-space: nowrap; }
+    select { padding: 6px 10px; border: 1px solid var(--line); border-radius: 7px; color: var(--text); background: var(--surface); }
+    .desktop { position: relative; overflow: hidden; isolation: isolate; min-height: 580px; display: grid; place-items: center; padding: 65px 16px 28px; border: 1px solid #3d484a; border-radius: 18px; background: radial-gradient(ellipse at 65% 38%, #244043 0%, transparent 55%), linear-gradient(140deg, #1b292d, #192123 72%); }
+    .desktop::before { content: ""; z-index: -1; position: absolute; inset: 0; background-image: radial-gradient(#91aca93b .75px, transparent .85px); background-size: 12px 12px; }
+    .menubar { position: absolute; inset: 0 0 auto; height: 43px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid #59626360; background: #1a2427; font-size: 12px; color: var(--muted); }
+    .launcher { border: 1px solid transparent; border-radius: 6px; background: transparent; display: inline-flex; align-items: center; gap: 9px; padding: 3px 9px; color: var(--text); font: 620 12px/20px var(--sans); transition: background var(--quick); }
+    .launcher[aria-expanded="true"], .launcher:hover { background: #344143; border-color: #49575a; }
+    .menu-lamp { width: 12px; height: 13px; border: 1.5px solid currentColor; border-radius: 3px; position: relative; margin-top: 3px; }
+    .menu-lamp::before { content: ""; position: absolute; width: 7px; height: 5px; border: 1.3px solid currentColor; border-bottom: 0; border-radius: 5px 5px 0 0; left: 1px; top: -6px; }
+    [data-lit="true"] .menu-lamp::after { content: ""; position: absolute; inset: 3px 2px 2px; background: var(--copper); border-radius: 70% 20% 55% 60%; }
+    .panel { width: min(100%, 420px); color: var(--text); background: var(--surface); border: 1px solid #617070; border-radius: 15px; box-shadow: 0 16px 44px #0005, 0 3px 9px #0004; overflow: hidden; }
+    .status { display: flex; position: relative; align-items: center; justify-content: space-between; gap: 8px; padding: 19px 22px; min-height: 127px; background: linear-gradient(112deg, #203335, #294543); }
+    .status h2 { margin: 5px 0 3px; font-size: clamp(22px, 5vw, 27px); font-weight: 630; line-height: 1.21; letter-spacing: -.04em; }
+    .status-title { color: #bdd4cc; font: 600 10px/1.2 var(--mono); letter-spacing: .16em; }
+    #detail { font-size: 13px; color: #d2dfd9; margin: 0; font-variant-numeric: tabular-nums; }
+    .panel-close { position: absolute; right: 7px; top: 6px; width: 24px; height: 24px; padding: 0; background: transparent; border: 0; color: #c4d2cd; border-radius: 5px; font-size: 18px; line-height: 20px; }
+    .panel-close:hover { background: #ffffff15; }
+    .lantern { width: 76px; height: 83px; flex: 0 0 auto; position: relative; margin-right: 4px; }
+    .lantern i { position: absolute; display: block; }
+    .halo { inset: -7px; border-radius: 50%; background: radial-gradient(ellipse, #ffc28654 1%, transparent 71%); opacity: 0; transition: opacity var(--light) ease-out; }
+    .bail { top: 4px; left: 23px; width: 30px; height: 24px; border: 3px solid #a8b9aa; border-bottom: none; border-radius: 50% 50% 0 0; }
+    .glass { inset: 27px 21px 18px; border: 2px solid #283638; border-radius: 7px 7px 10px 10px; background: linear-gradient(120deg, #9aa9a0, #65766d 70%); }
+    .glass-glow { inset: 0; opacity: 0; border-radius: inherit; background: linear-gradient(120deg, #ffe8b1, #e99e4b 75%); transition: opacity var(--light) ease-out; }
+    .flame { opacity: 0; left: 10px; bottom: 5px; width: 12px; height: 17px; border-radius: 70% 15% 65% 50%; background: #fff5d8; transform: rotate(18deg); transition: opacity var(--light) ease-out; }
+    .wick { bottom: 6px; left: 12px; width: 8px; height: 3px; background: #4a4e45; border-radius: 2px; }
+    [data-lit="true"] :is(.halo,.glass-glow,.flame) { opacity: 1; }
+    .rail { inset: 29px 13px 15px; border: solid #ba8254; border-width: 0 3px 2px; border-radius: 3px 3px 12px 12px; }
+    .cap, .foot { left: 15px; width: 46px; border: 1.5px solid #b1baad; border-radius: 4px; background: linear-gradient(#54655d,#343f39); }
+    .cap { top: 23px; height: 7px; }
+    .cap::before { content: ""; position: absolute; left: 6px; right: 6px; top: -6px; height: 5px; border: 1px solid #a9b4a7; border-radius: 3px; background: #4e5b50; }
+    .foot { bottom: 8px; height: 9px; box-shadow: 0 -3px #4c5a50; }
+    .tabbar { padding: 7px 12px; background: #1d2627; border-block: 1px solid #475254; }
+    [role="tablist"] { display: grid; grid-template-columns: 1fr 1fr; position: relative; isolation: isolate; }
+    .tab-marker { position: absolute; inset: 0 auto 0 0; width: 50%; z-index: -1; border: 1px solid #566765; border-radius: 7px; background: #344240; transform: translateX(0); transition: transform var(--slide) cubic-bezier(.2,.75,.23,1); }
+    [data-tab="agents"] .tab-marker { transform: translateX(100%); }
+    [role="tab"] { display: flex; align-items: center; justify-content: center; gap: 6px; height: 33px; color: var(--muted); font-weight: 570; border: 0; background: transparent; border-radius: 7px; }
+    [role="tab"]:hover, [role="tab"][aria-selected="true"] { color: var(--text); }
+    [role="tab"]:focus-visible { outline-offset: -2px; }
+    .tab-icon { font: bold 14px/1 var(--mono); color: currentColor; }
+    .tab-clock { width: 12px; height: 12px; border: 1.5px solid currentColor; border-radius: 50%; position: relative; }
+    .tab-clock::after { content: ""; width: 3px; height: 3px; border-left: 1px solid; border-bottom: 1px solid; position: absolute; top: 2px; left: 4px; }
+    [role="tabpanel"] { padding: 16px; min-height: 251px; }
+    .card { padding: 14px 15px; border: 1px solid #465456; border-radius: 10px; background: #283234; }
+    fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+    legend { padding: 0; margin-bottom: 8px; font-weight: 620; font-size: 14px; }
+    .segments { display: flex; gap: 3px; padding: 3px; background: #1a2325; border: 1px solid #414d4f; border-radius: 7px; }
+    .segments label { flex: 1; text-align: center; min-width: 0; }
+    .segments input, .switch input { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; }
+    .segments span { display: block; padding: 4px 3px; font-size: 13px; color: var(--muted); cursor: pointer; border-radius: 4px; }
+    .segments :checked + span { color: #e5f6f1; background: #3a5853; font-weight: 650; }
+    fieldset:disabled .segments span { opacity: .65; cursor: default; }
+    .switch { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 13px; border-top: 1px solid #4a5657; padding-top: 12px; cursor: pointer; font-size: 14px; }
+    .track { display: inline-block; position: relative; width: 31px; height: 18px; border-radius: 16px; background: #566160; border: 1px solid #768380; transition: background var(--quick); flex: 0 0 auto; }
+    .track::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; background: #f0f4ed; border-radius: 50%; transition: transform var(--quick) ease-out; }
+    input:checked + .track { background: #427d71; }
+    input:checked + .track::after { transform: translateX(13px); }
+    .actions { display: flex; gap: 8px; margin-top: 12px; }
+    .action { min-height: 36px; padding: 6px 14px; border-radius: 7px; color: var(--text); background: var(--raised); border: 1px solid #596866; font-size: 14px; font-weight: 620; transition: background var(--quick); }
+    .action:hover { background: #3c4949; }
+    .primary { flex: 1; color: #122923; background: #a0d9c8; border-color: #b3dfd2; }
+    .primary:hover { background: #b6e9d7; }
+    .secondary-note { margin: 9px 0 0; font-size: 12px; line-height: 1.55; color: var(--muted); }
+    .agent-form { display: flex; align-items: end; gap: 8px; margin-top: 11px; }
+    .agent-form label { display: grid; flex: 1; gap: 4px; font-size: 12px; color: var(--muted); }
+    input[type="text"] { min-width: 0; width: 100%; padding: 6px 8px; border: 1px solid #566060; border-radius: 5px; color: var(--text); background: #1b2425; font-family: var(--mono); }
+    .agent-form .action { min-height: 35px; }
+    .agent-form .action:disabled { opacity: .5; }
+    .scope { margin: 13px 2px 0; font-size: 13px; color: var(--muted); }
+    .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 580px) {
+      main { width: calc(100% - 24px); padding-top: 21px; }
+      .masthead { align-items: start; flex-direction: column; gap: 12px; margin-bottom: 15px; }
+      .desktop { padding: 57px 8px 16px; min-height: 475px; }
+      .status { padding-inline: 16px; }
+      [role="tabpanel"] { padding: 12px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header class="masthead">
+    <div><div class="wordmark" lang="en">WICKWATCH</div><h1>守候面板交互预览</h1></div>
+    <label class="motion" for="motion">动效偏好
+      <select id="motion"><option value="system">跟随系统</option><option value="reduced">减弱动效</option><option value="full">完整动效</option></select>
+    </label>
+  </header>
+  <div class="desktop" id="desktop" data-lit="false">
+    <div class="menubar"><span>预览桌面</span><button id="launcher" class="launcher" aria-label="切换守芯面板" aria-expanded="true" aria-controls="panel"><span class="menu-lamp" aria-hidden="true"></span>守芯</button></div>
+    <section id="panel" class="panel" data-tab="session" role="region" aria-label="守芯控制面板">
+      <header class="status">
+        <div><div class="status-title" lang="en">WICKWATCH</div><h2 id="headline">守候灯休息中</h2><p id="detail" aria-live="polite">遵循系统休眠设置</p></div>
+        <div class="lantern" aria-hidden="true"><i class="halo"></i><i class="bail"></i><i class="glass"><i class="wick"></i><i class="glass-glow"></i><i class="flame"></i></i><i class="rail"></i><i class="cap"></i><i class="foot"></i></div>
+        <button id="close" class="panel-close" aria-label="收起面板" title="收起面板（Esc）">×</button>
+      </header>
+      <div class="tabbar"><div role="tablist" aria-label="控制面板页面"><span class="tab-marker" aria-hidden="true"></span>
+        <button id="tab-session" role="tab" aria-selected="true" aria-controls="session" tabindex="0"><span class="tab-clock" aria-hidden="true"></span>守候</button>
+        <button id="tab-agents" role="tab" aria-selected="false" aria-controls="agents" tabindex="-1"><span class="tab-icon" aria-hidden="true">›_</span>Agent</button>
+      </div></div>
+      <div id="session" role="tabpanel" aria-labelledby="tab-session">
+        <div class="card">
+          <fieldset id="duration"><legend>守候时长</legend><div class="segments">
+            <label><input type="radio" name="duration" value="25" checked><span>25 分钟</span></label>
+            <label><input type="radio" name="duration" value="60"><span>60 分钟</span></label>
+            <label><input type="radio" name="duration" value="0"><span>不限时</span></label>
+          </div></fieldset>
+          <label class="switch">保持屏幕常亮<input id="display" type="checkbox" role="switch"><span class="track" aria-hidden="true"></span></label>
+        </div>
+        <div class="actions"><button id="start" class="action primary">点亮守候灯</button><button id="end" class="action primary" hidden>结束手动守候</button><button id="extend" class="action" hidden>+15 分钟</button></div>
+      </div>
+      <div id="agents" role="tabpanel" aria-labelledby="tab-agents" hidden>
+        <div class="card">
+          <fieldset><legend>Agent 检测</legend><div class="segments">
+            <label><input type="radio" name="mode" value="off" checked><span>关闭</span></label>
+            <label><input type="radio" name="mode" value="activity"><span>CPU 活动</span></label>
+            <label><input type="radio" name="mode" value="presence"><span>进程存在</span></label>
+          </div></fieldset>
+          <label class="switch">模拟 Agent 信号<input id="signal" type="checkbox" role="switch" disabled><span class="track" aria-hidden="true"></span></label>
+          <p class="secondary-note" id="agent-help">选择检测模式后，可模拟一次 Agent 活动。</p>
+        </div>
+        <form id="agent-form" class="agent-form"><label for="draft">其他进程名<input id="draft" type="text" placeholder="例如 my-agent" autocomplete="off" spellcheck="false"></label><button id="save" class="action" disabled>保存</button></form>
+      </div>
+    </section>
+  </div>
+  <p class="scope">仅预览守候与 Agent 控件。点击面板外或按 Esc 收起，点击右上角「守芯」重新打开。所有操作仅在本页模拟。</p>
+  <span class="sr" role="status" id="feedback"></span>
+</main>
+<script>
+  'use strict';
+  const byId = id => document.getElementById(id);
+  const panel = byId('panel');
+  const desktop = byId('desktop');
+  const launcher = byId('launcher');
+  const durationChoices = [...document.querySelectorAll('input[name="duration"]')];
+  const tabs = [byId('tab-session'), byId('tab-agents')];
+  const pages = [byId('session'), byId('agents')];
+  const operatingSystemMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  let savedNames = '';
+  let mode = 'off';
+  let manual = false;
+  let endsAt = 0;
+  let graceUntil = 0;
+  let alarm;
+
+  function applyMotion() {
+    const choice = byId('motion').value;
+    const reduced = choice === 'reduced' || (choice === 'system' && operatingSystemMotion.matches);
+    document.documentElement.dataset.motion = reduced ? 'reduced' : 'full';
+  }
+  byId('motion').addEventListener('change', applyMotion);
+  operatingSystemMotion.addEventListener('change', applyMotion);
+  applyMotion();
+
+  function selectTab(index, focus = true) {
+    panel.dataset.tab = pages[index].id;
+    tabs.forEach((tab, i) => {
+      tab.setAttribute('aria-selected', String(i === index));
+      tab.tabIndex = i === index ? 0 : -1;
+      pages[i].hidden = i !== index;
+    });
+    if (focus) tabs[index].focus();
+  }
+  tabs.forEach((tab, i) => tab.addEventListener('click', () => selectTab(i)));
+  document.addEventListener('keydown', event => {
+    if (panel.hidden) return;
+    if (event.key === 'Escape') { setOpen(false, true); event.preventDefault(); return; }
+    const index = tabs.indexOf(document.activeElement);
+    let next;
+    if ((event.metaKey || event.ctrlKey) && ['1', '2'].includes(event.key)) next = Number(event.key) - 1;
+    else if (index !== -1) {
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') next = 1 - index;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = 1;
+    }
+    if (next !== undefined) { event.preventDefault(); selectTab(next); }
+  });
+
+  function setOpen(open, returnFocus = false) {
+    panel.hidden = !open;
+    launcher.setAttribute('aria-expanded', String(open));
+    if (open) tabs.find(tab => tab.tabIndex === 0).focus();
+    else if (returnFocus) launcher.focus();
+    render();
+  }
+  launcher.addEventListener('click', () => setOpen(panel.hidden, true));
+  byId('close').addEventListener('click', () => setOpen(false, true));
+  document.addEventListener('pointerdown', event => {
+    if (!panel.hidden && !panel.contains(event.target) && !launcher.contains(event.target)) setOpen(false);
+  });
+
+  function render() {
+    clearTimeout(alarm);
+    const now = Date.now();
+    if (manual && endsAt && now >= endsAt) { manual = false; endsAt = 0; }
+    if (graceUntil && now >= graceUntil) graceUntil = 0;
+    const signal = mode !== 'off' && byId('signal').checked;
+    desktop.dataset.lit = String(manual || signal || graceUntil > now);
+    byId('headline').textContent = manual ? '守候灯已点亮' : signal ? '正在为 Agent 守候' : graceUntil ? '正在收尾' : '守候灯休息中';
+    const remaining = endsAt ? Math.ceil((endsAt - now) / 60000) : 0;
+    const manualDetail = (endsAt ? `剩余 ${remaining} 分钟` : '不限时守候') + (byId('display').checked ? ' · 屏幕常亮' : '');
+    byId('detail').textContent = manual ? manualDetail : signal ? '检测到模拟 Agent 信号' : graceUntil ? '为下一项任务保留 90 秒' : mode === 'off' ? '遵循系统休眠设置' : '正在留意编程 Agent';
+    byId('duration').disabled = manual;
+    byId('start').hidden = manual;
+    byId('end').hidden = !manual;
+    byId('extend').hidden = !manual || !endsAt;
+    byId('signal').disabled = mode === 'off';
+    byId('agent-help').textContent = mode === 'off' ? '选择检测模式后，可模拟一次 Agent 活动。' : '关闭信号后，提灯会为下一项任务再亮 90 秒。';
+    // Wake only for a real expiry or the next displayed minute. A closed panel has no countdown updates.
+    const deadlines = [endsAt, graceUntil].filter(value => value > now);
+    if (endsAt && !panel.hidden && !document.hidden) deadlines.push(endsAt - (remaining - 1) * 60000);
+    if (deadlines.length) alarm = setTimeout(render, Math.max(1, Math.min(...deadlines) - now));
+  }
+  document.addEventListener('visibilitychange', render);
+  byId('start').addEventListener('click', () => {
+    const minutes = Number(durationChoices.find(input => input.checked).value);
+    manual = true;
+    endsAt = minutes ? Date.now() + minutes * 60000 : 0;
+    render(); byId('end').focus();
+  });
+  byId('end').addEventListener('click', () => { manual = false; endsAt = 0; render(); byId('start').focus(); });
+  byId('extend').addEventListener('click', () => { if (endsAt) { endsAt += 15 * 60000; render(); } });
+  byId('display').addEventListener('change', render);
+  document.querySelectorAll('input[name="mode"]').forEach(input => input.addEventListener('change', () => {
+    mode = input.value;
+    byId('signal').checked = false;
+    graceUntil = 0;
+    render();
+  }));
+  byId('signal').addEventListener('change', () => { graceUntil = byId('signal').checked ? 0 : Date.now() + 90000; render(); });
+  byId('draft').addEventListener('input', () => { byId('save').disabled = byId('draft').value === savedNames; byId('save').textContent = '保存'; });
+  byId('agent-form').addEventListener('submit', event => {
+    event.preventDefault();
+    savedNames = byId('draft').value;
+    byId('save').disabled = true; byId('save').textContent = '已保存'; byId('feedback').textContent = '已保存进程名称';
+  });
+  render();
+</script>
+</body>
+</html>
