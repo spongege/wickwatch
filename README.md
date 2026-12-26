@@ -1,70 +1,72 @@
 # Wickwatch · 守芯
 
-![Wickwatch 的铜色提灯](lantern.png)
+[简体中文](README.zh-CN.md) · [Download for macOS](https://github.com/spongege/wickwatch/releases/latest) · [Performance measurements](docs/performance.md)
 
-Wickwatch 是一盏住在 macOS 桌面的守候灯。离开座位跑构建、等 Agent 改完代码，或需要一小时内保持屏幕常亮时，可以把这段时间交给它。灯亮表示 Wickwatch 正在为当前桌面会话申请保持唤醒。点灯打开控制面板，拖动可以换个位置。
+Wickwatch is a small desktop lantern that keeps your Mac awake during a build, a coding agent’s turn, or a screen-sharing session. A lit lantern means the desktop app holds a macOS power assertion. Click it for controls, hover for quick actions, or drag it to another display.
 
-A small macOS lantern for keeping your Mac awake during a coding session. Hover for quick controls, assign a hot corner, or keep an existing process awake with `--wait-pid`. Use the Connect tab to share a LAN or VPN address. The interface follows your system language (English or Chinese).
+<p align="center"><img src="docs/panel-en.png" width="412" alt="Wickwatch control panel during a timed session, with the remaining time and session controls"></p>
 
-## 下载和运行
+## Install
 
-[GitHub Releases](https://github.com/spongege/wickwatch/releases/latest) 提供 Apple Silicon 版。下载 ZIP、解压后打开 Wickwatch。应用出现在菜单栏，首次运行时手动守候和 Agent 检测均关闭。
+1. Download the ZIP and its matching `.sha256` file from the same release. Choose `arm64` for Apple silicon or `x86_64` for an Intel Mac. The app requires macOS 14 or later.
+2. In the download directory, check the archive. For example, use `shasum -a 256 -c Wickwatch-0.3.0-macOS-arm64.zip.sha256` for the Apple silicon build.
+3. Unzip, move **Wickwatch.app** to Applications and open it. The lantern and menu bar icon appear. Manual sessions and agent detection start off on first launch.
 
-系统要求为 macOS 14 或更新版本。发布包采用本地 ad-hoc 签名，未经 Apple 公证，Gatekeeper 可能要求额外确认。也可以使用下方命令从源码构建。
+Release builds use an ad-hoc signature and do not have Apple notarization. macOS may ask you to authorize opening the downloaded app. [Apple’s guidance for downloaded apps](https://support.apple.com/en-us/102445)
 
-下文介绍 `main` 分支的 0.2.0 功能。使用已发布的 ZIP 时，请以对应 Release 标注的版本为准。
+## Choose a session
 
-![守候面板实机预览](panel.png)
+| When | Controls | What happens |
+| --- | --- | --- |
+| Stepping away from a build | **Session** → 25 min, 60 min, Custom (1–720 min), or Unlimited | Start immediately or after five minutes without keyboard or mouse input. Optionally keep the display on. Extend a running timed session by 15 minutes. |
+| Waiting for a coding agent | **Agents** → CPU activity or Presence | Wickwatch follows the named agent and, in activity mode, its workers. It holds the Mac awake for 90 seconds after the last signal. |
+| Connecting from another device | **Connect** → Open Sharing settings | Enable Screen Sharing in macOS, choose who may connect, then copy a reachable address or show its QR code. |
+| Working in a terminal | `--for`, `--run`, or `--wait-pid` | Create an independent assertion tied to a duration, a command, or an existing process. |
 
-## 三种用法
+The Session page’s **Copy CLI example** menu supplies ready-to-edit examples for all three terminal modes. The panel shows the current reason for staying awake, the time remaining in a timed manual session, and the most recent completed watch. Click the desktop, switch apps, or press Esc to dismiss the panel. The session keeps running, and the panel remembers the selected page and text drafts when reopened.
 
-| 什么时候用 | 怎么操作 |
-| --- | --- |
-| 离席跑一项任务 | 在「守候」选择 25 分钟、60 分钟、自定 1–720 分钟或不限时。可以选择屏幕常亮，也可以等键鼠空闲 5 分钟再开始计时。有限时长的守候开始后，点「+15 分钟」即可延后结束时间。 |
-| 后台开着几个 Agent | 在「Agent」选 CPU 活动或进程存在。前者比较 Agent 及其子进程各自的 CPU 增量，后者适合长时间等待网络响应的 CLI。最后一次信号后再守候 90 秒。 |
-| 从另一台设备回到 Mac | 在「连接」打开 macOS 共享设置并启用屏幕共享。选择对端可达的 Bonjour、局域网或 VPN 地址，再复制或出示二维码。输入另一台 Mac 的主机名或 IP 可打开系统屏幕共享客户端。 |
+### Quick actions
 
-### 提灯快捷栏与屏幕触发角
+- Hover over the lantern to start or stop the selected manual session, toggle the last enabled agent mode, or open the panel. Under **Shortcuts**, place the toolbar below, to the left, or to the right of the lantern. It adjusts near display edges.
+- Assign an action to any available screen corner. Dwell for half a second and leave before triggering again. Corners work on each display, skip drags and respect corners reserved by macOS. All four start disabled.
+- In the panel, use **⌘1–⌘4** to select Session, Agents, Connect or Shortcuts, and **Esc** to close. Open Wickwatch again in Finder to recover the controls even when the desktop lantern is hidden. The interface follows the system’s English or Chinese language preference and Reduce Motion setting.
 
-将指针移到提灯上，即可开始或结束手动守候、切换 Agent 检测、打开面板。手动按钮沿用面板里选好的时长和空闲条件，Agent 按钮恢复上次使用的检测模式。在「快捷」页可把工具栏放在提灯下方、左侧或右侧，靠近屏幕边缘时它会自动避让。
+### Agent detection and preferences
 
-同一页可以为四个屏幕角分别指定动作，默认全部关闭。设置对每台显示器都生效。停留半秒触发一次，移出再移入可以再次触发。拖动时跳过，macOS 已使用的角会标为「macOS 已占用」。
+- Built-in executable names are `claude`, `codex`, `gemini`, `cursor-agent`, `copilot`, `aider`, and `opencode`. Add comma-separated exact names on the Agents page and press **Save**. A GUI app with the same basename is distinguished from its CLI.
+- Presence checks executable names. Activity samples your user’s PID, parent PID, executable name and cumulative CPU time about every three seconds. An increase of at least 0.05 CPU seconds in a process or its descendants is an activity signal. Very short-lived workers, network waits and scripts running under generic interpreters can be missed. Presence and the CLI cover those cases.
+- Automatic watching pauses at 20% battery or below on battery power, or during serious thermal pressure, when protection is enabled (the default). Manual sessions remain independent. Closing the lid, explicit sleep, and restarting remain under macOS control.
+- Wickwatch stores preferences locally in the `io.github.spongege.wickwatch` defaults domain, including the duration preset, display and idle options, agent mode and names, lantern placement, corner assignments and preferred sharing address. Existing preferences carry forward. An active manual timer does not resume after quitting.
 
-### 守到一条命令结束
+### Screen sharing
 
-用内置命令行入口包住一次构建或测试。命令仍在当前终端运行，参数和退出码原样传递，命令结束时系统自动释放这次唤醒。这个入口可独立于桌面提灯使用。
+Choose a Bonjour name, a LAN IP or a routable VPN address in **Connect**. The QR encodes exactly the copied `vnc://` URL. Refresh after a network change. Wickwatch keeps the previous selection when it is still available. If Bonjour resolution fails, try an IP from the list. Enter another Mac’s hostname or IP to launch Apple’s Screen Sharing client. Phones need a compatible VNC client. macOS manages authentication, keyboard input and screen contents.
+
+## Terminal
+
+All three commands work with the desktop app closed. Run them in the foreground. None changes the saved desktop session.
 
 ```sh
-/Applications/Wickwatch.app/Contents/MacOS/Wickwatch --run swift test
+wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
+"$wick" --for 25                  # bare numbers are minutes
+"$wick" --for 90s                 # s, m and h suffixes; 1 second to 12 hours
+"$wick" --for 2h --display        # also prevent idle display sleep
+"$wick" --run swift test          # pass arguments, streams and the command's exit status
+"$wick" --wait-pid 12345          # use the PID of an existing process
+"$wick" --help
 ```
 
-任务已经启动时，用它的进程号接上守候。例如，任务的 PID 是 12345 时运行以下命令。
+A timed assertion ends at its deadline or on Ctrl-C. A PID watch ends when its target exits. Ctrl-C stops the watcher and leaves the target running. Its exit code describes the watch itself. Choose `--run` when the command’s exit code matters.
+
+## Build and verify
+
+Use Xcode or Command Line Tools with Swift 6 and Python 3 on macOS. The app has no external package dependencies. SwiftUI and AppKit draw the lantern, menu item and icon. IOKit manages power assertions, and the PID watcher uses a kernel exit event.
 
 ```sh
-/Applications/Wickwatch.app/Contents/MacOS/Wickwatch --wait-pid 12345
-```
-
-该进程结束时，这次守候自动释放。也可以在守候命令的终端按 Ctrl-C 提前结束守候，目标进程继续运行。`--wait-pid` 的退出状态表示守候结果；需要取得任务本身的退出码时请使用 `--run`。
-
-### 自动守候的判断依据
-
-- 内置可执行文件名为 `claude`、`codex`、`gemini`、`cursor-agent`、`copilot`、`aider`、`opencode`，支持添加其他精确名称。采样仅读取当前用户的进程名、PID、父 PID 和 CPU 时间。
-- 活动模式每 3 秒比较一次样本。某个进程累计消耗至少 0.05 秒 CPU 即视为活动。网络等待、极短的子进程和只显示为通用解释器的脚本可能无法识别，可改用命令行入口。
-- 自动守候默认在电池供电且剩余电量不高于 20%，或系统报告严重热压力时暂停。手动会话独立计时。休眠、重启和关闭笔记本盖仍由 macOS 管理。
-- 面板显示守候原因，结束后保留最近一次守候时长。桌面提灯可以隐藏。外观、Agent 检测偏好和灯的位置会保存在本机。
-
-### 远程连接
-
-二维码仅含选中的 `vnc://` 地址，与「复制地址」的内容一致。切换 Wi-Fi 或 VPN 后可以点「刷新地址」。原地址仍可用时继续选中，消失时自动选择当前可用项。局域网的 `.local` 名称依赖 Bonjour，无法解析时可从列表选 IP。连接认证、屏幕内容和键鼠输入由系统「屏幕共享」处理。手机需要支持 VNC 的客户端，跨网络连接需要可路由的 VPN 地址。
-
-## 从源码构建
-
-安装支持 Swift 6 的 Xcode 或 Command Line Tools，在仓库目录执行：
-
-```sh
-make check
-make app
+make check                   # Swift tests, real power assertions and CLI integration
+make archive verify-archive  # package, extract, verify signature, run CLI and GUI checks
 open dist/Wickwatch.app
+make benchmark               # release scanner workload and live desktop samples
 ```
 
-`make archive` 生成当前架构的 ZIP 和 SHA-256 校验文件。应用图标、菜单栏图形与桌面提灯均由项目内 Swift 绘图代码生成，无外部包依赖。
+`make ui-check` exercises the panel on a logged-in Mac and writes a native capture to `.build/panel.png`. `PERF_SECONDS=600 make benchmark` increases sampling time to ten minutes per scenario. CI builds and checks both Mac architectures. [Measurement method and results](docs/performance.md)

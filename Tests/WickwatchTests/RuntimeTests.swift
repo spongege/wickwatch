@@ -1,0 +1,200 @@
+import Foundation
+import Testing
+@testable import Wickwatch
+
+struct RuntimeTests {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+
+    @Test func wakesOnlyForTheEarliestRelevantDeadline() {
+        var policy = WatchPolicy()
+        func wake(_ nextSample: Date? = nil, idle: TimeInterval = 0, failed: Bool = false) -> Date? {
+            policy.nextWake(at: now, idle: idle, nextSample: nextSample, retryAssertion: failed)
+        }
+
+        #expect(wake() == nil)
+        policy.start(minutes: 0, now: now, waitForIdle: false)
+        #expect(wake() == nil)
+        #expect(wake(failed: true) == now.addingTimeInterval(3))
+        policy.start(minutes: 2, now: now, waitForIdle: false)
+        #expect(wake() == now.addingTimeInterval(120))
+        #expect(wake(now.addingTimeInterval(3)) == now.addingTimeInterval(3))
+
+        policy.start(minutes: 0, now: now, waitForIdle: true)
+        #expect(wake(idle: 240) == now.addingTimeInterval(60))
+        _ = policy.tick(now: now, idle: 300, mode: .off, signalAt: nil, protected: false)
+        #expect(wake() == nil)
+        policy.cancelManual()
+        _ = policy.tick(now: now, idle: 0, mode: .presence, signalAt: now, protected: false)
+        #expect(wake() == now.addingTimeInterval(90))
+        #expect(wake(now.addingTimeInterval(100)) == now.addingTimeInterval(90))
+    }
+
+    @Test @MainActor func modelSchedulesAndReleasesTheActualTimer() throws {
+        let domain = "Wickwatch.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let model = LampState(prefs: defaults)
+        defer { model.stop() }
+        var callbacks = 0
+        model.appearanceChanged = { callbacks += 1 }
+        model.launch()
+        model.launch()
+        model.cancel()
+        #expect(model.scheduledWake == nil)
+        #expect(callbacks == 1)
+        model.start(minutes: 1, delayed: false)
+        #expect(model.scheduledWake == model.end)
+        let end = try #require(model.end)
+        model.addQuarterHour()
+        #expect(model.scheduledWake == end.addingTimeInterval(900))
+        model.start(minutes: 0, delayed: false)
+        #expect(model.active)
+        #expect(model.scheduledWake == nil)
+        model.stop()
+        #expect(!model.manual && !model.active)
+        #expect(model.scheduledWake == nil)
+        model.launch()
+        #expect(model.scheduledWake == nil)
+    }
+
+    @Test @MainActor func timebaseChangeReplacesTheTimerEvenForTheSameDeadline() throws {
+        let domain = "Wickwatch.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let model = LampState(prefs: defaults)
+        defer { model.stop() }
+        model.launch()
+        model.start(minutes: 25, delayed: false)
+        let deadline = try #require(model.end)
+        let original = try #require(model.clock)
+        model.timebaseChanged()
+        let restored = try #require(model.clock)
+        #expect(original !== restored)
+        #expect(!original.isValid && restored.isValid)
+        #expect(restored.fireDate == deadline)
+    }
+
+    @Test @MainActor func quickScanReusesCurrentPowerReading() async throws {
+        let domain = "Wickwatch.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        var reads = 0
+        let model = LampState(prefs: defaults, powerLimited: { reads += 1; return false },
+                              presenceScan: { _ in ["codex"] })
+        defer { model.stop() }
+        model.mode = .presence
+        model.launch()
+        let work = try #require(model.sampleTask)
+        await work.value
+        #expect(reads == 1)
+        #expect(model.active)
+        #expect(model.scheduledWake != nil)
+    }
+
+    @Test @MainActor func slowScanChecksPowerIndependentlyAndRejectsStaleResult() async throws {
+        let domain = "Wickwatch.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        let finish = DispatchSemaphore(value: 0)
+        var reads = 0
+        var paused = false
+        let model = LampState(prefs: defaults, powerLimited: { reads += 1; return paused },
+                              presenceScan: { _ in
+            _ = finish.wait(timeout: .now() + 15)
+            return ["codex"]
+        })
+        defer { model.stop(); finish.signal() }
+        model.mode = .presence
+        model.launch()
+        let work = try #require(model.sampleTask)
+        #expect(model.scheduledWake != nil)
+        // No scan has returned. Wait until the independent 3-second protection
+        // tick has actually executed, then change power before releasing ps.
+        let timeout = ProcessInfo.processInfo.systemUptime + 9
+        while reads < 2 && ProcessInfo.processInfo.systemUptime < timeout {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(reads >= 2)
+        #expect(model.sampleTask != nil)
+        let readsBeforeFinish = reads
+        paused = true
+        finish.signal()
+        await work.value
+        #expect(reads > readsBeforeFinish)
+        #expect(model.limited && !model.active)
+        #expect(model.agents.isEmpty)
+        #expect(model.scheduledWake != nil)
+    }
+
+    @Test func presenceAndOffDoNotKeepAnActivityBaseline() {
+        let agent = ProcessRow(pid: 5, parent: 1, cpu: 0, name: "codex")
+        let worker = ProcessRow(pid: 8, parent: 5, cpu: 0, name: "swift")
+        let busy = ProcessRow(pid: 8, parent: 5, cpu: 1, name: "swift")
+        var scanner = ProcessScanner()
+        let names = ProcessScanner.names(in: " CLI , CodeX , ,")
+        #expect(names.contains("cli") && names.contains("codex") && !names.contains(""))
+        for mode in [WatchMode.presence, .off] {
+            _ = scanner.sample([agent, worker], names: names, mode: .activity)
+            _ = scanner.sample([agent, worker], names: names, mode: mode)
+            #expect((scanner.sample([agent, busy], names: names, mode: .activity)).isEmpty)
+        }
+    }
+
+    @Test func presenceWithoutCPUFieldsUsesTheSameExactNamesAsActivity() {
+        let listing = """
+         /Applications/Codex.app/Contents/MacOS/Codex
+         /Users/test/Tools With Spaces/bin/CoDeX
+           custom agent
+         unlisted
+         codex
+        """
+        #expect(Mac.matchPresentAgents(in: listing, names: ["custom agent", "codex"]) == ["codex", "custom agent"])
+        #expect(Mac.matchPresentAgents(in: listing, names: ["codex.app"]) == ["codex.app"])
+        #expect(Mac.matchPresentAgents(in: "", names: ["codex"]).isEmpty)
+    }
+
+    @Test func backwardClockChangeKeepsGraceBoundedAndForwardJumpExpiresIt() {
+        var policy = WatchPolicy()
+        _ = policy.tick(now: now, idle: 0, mode: .presence, signalAt: now, protected: false)
+        let past = now.addingTimeInterval(-3_600)
+        #expect((policy.tick(now: past, idle: 0, mode: .presence, signalAt: nil, protected: false)) == .grace)
+        #expect(policy.nextWake(at: past, idle: 0, nextSample: nil, retryAssertion: false) == past.addingTimeInterval(90))
+        #expect((policy.tick(now: now, idle: 0, mode: .presence, signalAt: nil, protected: false)) == .none)
+        #expect((policy.tick(now: past, idle: 0, mode: .presence, signalAt: nil, protected: false)) == .none)
+    }
+
+    @Test func delayedProcessResultsCannotExtendOrReviveExpiredGrace() {
+        var policy = WatchPolicy()
+        let observed = now.addingTimeInterval(1)
+        let almostExpired = observed.addingTimeInterval(89)
+        let expires = observed.addingTimeInterval(90)
+        #expect((policy.tick(now: almostExpired, idle: 0, mode: .presence, signalAt: observed, protected: false)) == .agents)
+        #expect(policy.lastSignal == observed)
+        #expect(policy.nextWake(at: almostExpired, idle: 0, nextSample: nil, retryAssertion: false) == expires)
+        #expect((policy.tick(now: expires, idle: 0, mode: .presence, signalAt: nil, protected: false)) == .none)
+        for completion in [expires, expires.addingTimeInterval(60)] {
+            #expect(!WatchPolicy.acceptsSample(started: observed, at: completion))
+            #expect((policy.tick(now: completion, idle: 0, mode: .presence, signalAt: observed, protected: false)) == .none)
+            #expect(policy.lastSignal == nil)
+        }
+        #expect(!WatchPolicy.acceptsSample(started: observed, at: now))
+    }
+
+    @Test func relatedWorkersAreAttributedToTheirNearestAgent() {
+        let names: Set<String> = ["claude", "codex"]
+        func tree(cpu: Double) -> [ProcessRow] {
+            [
+                ProcessRow(pid: 8, parent: 6, cpu: cpu, name: "compiler"),
+                ProcessRow(pid: 7, parent: 6, cpu: cpu, name: "compiler"),
+                ProcessRow(pid: 6, parent: 5, cpu: 0, name: "shell"),
+                ProcessRow(pid: 5, parent: 2, cpu: 0, name: "codex"),
+                ProcessRow(pid: 2, parent: 1, cpu: 0, name: "claude"),
+            ]
+        }
+        var scanner = ProcessScanner()
+        _ = scanner.sample(tree(cpu: 0), names: names, mode: .activity)
+        #expect((scanner.sample(tree(cpu: 1), names: names, mode: .activity)) == ["codex"])
+        #expect((scanner.sample([], names: names, mode: .activity)).isEmpty)
+        #expect((scanner.sample(tree(cpu: 2), names: names, mode: .activity)).isEmpty)
+    }
+}

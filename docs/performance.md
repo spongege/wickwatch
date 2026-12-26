@@ -1,0 +1,86 @@
+# Performance and runtime behavior · 性能与运行机制
+
+The comparison uses the previous `main` revision (`acd96ab`, bundle version 0.2.0) as its baseline. Measurements are from an Apple M3 Pro running macOS 27.3 arm64, built with Swift 6.4.4 and release optimization. These are measurements on one desktop, with its normal background processes and a logged-in graphical session.
+
+对照基线为改造前的 `main`（`acd96ab`，应用版本 0.2.0），两版均在同一台 Apple M3 Pro、macOS 27.3 arm64、Swift 6.4.4 上以 Release 模式构建。结果反映这台已登录桌面且存在正常后台进程的机器。
+
+## Desktop measurements · 桌面实测
+
+Both apps ran with the lantern visible and the panel closed. Each 60-second scenario starts after a five-second warm-up. The harness samples macOS `proc_pid_rusage` every five seconds, distinguishes RSS from physical footprint, and includes exited child processes such as `ps` in the one-core CPU percentage. It excludes the synthetic agent’s own CPU. The agent scenarios enable the fixture by exact name and disable the optional battery/thermal guard for a repeatable input. Each scenario checks the app’s power assertion at the start and end of sampling and after process exit.
+
+两版均保持提灯可见、面板关闭。每个场景预热五秒，再采样 60 秒。脚本每五秒从 macOS `proc_pid_rusage` 取样，区分 RSS 与物理内存占用。CPU 按单核百分比计算，包含已退出的 `ps` 等子进程，排除模拟 Agent 自身的 CPU。Agent 场景按名称加入专用测试进程并关闭可选的电量与温度保护。每组均在采样前后及退出后核对系统唤醒请求。
+
+| Scenario / 场景 | One-core CPU / 单核占用 (baseline → new) | Median RSS / 驻留内存中位数 (MiB) | Median footprint / 物理内存中位数 (MiB) |
+| --- | ---: | ---: | ---: |
+| Idle / 空闲 | 0.182% → 0.083% | 79.22 → 49.33 | 31.41 → 17.14 |
+| Agent presence / 进程存在 | 2.977% → 1.893% | 80.02 → 50.06 | 31.52 → 17.89 |
+| Agent activity / CPU 活动 | 2.446% → 1.870% | 67.11 → 50.28 | 31.39 → 18.14 |
+
+The idle pair was fixed before the final sample was read. Of 66 baseline window observations, 65 showed only the lantern and one returned no visible window. All 65 observations of the release build showed only the lantern. CPU time over the minute fell from 0.1093 to 0.0499 s. Interrupt wakeups rose from 28 to 41 in this pair. Two preliminary baseline trials had 49/55 and 0/66 lantern-only observations, with RSS medians of 62.95 and 79.59 MiB. The probe reports process-level interrupt wakeups separately from the presence or absence of a session timer.
+
+在读取最终样本之前已固定空闲对照组。旧版 66 次窗口观察中，65 次只看到提灯，1 次未见窗口；最终版 65 次均只看到提灯。一分钟内 CPU 用时从 0.1093 秒降至 0.0499 秒，进程中断唤醒计数从 28 升至 41。另两轮旧版预试仅见提灯的次数分别为 49/55 和 0/66，相应 RSS 中位数为 62.95 和 79.59 MiB。中断唤醒是进程级指标，会话定时器是否运行由独立测试验证。
+
+Before the click-away change, an idle trial without window-geometry samples produced 107.33 MiB median RSS, 46.24 MiB median footprint and 1.357% CPU. The footprint fell by 112.84 MiB during that minute. We could not establish which windows were visible at every sample or the cause of the transient. The paired rerun recorded lantern-only, no-window and other-window observations.
+
+点外关闭修复前，一轮未持续记录窗口状态的空闲测试录得 RSS 中位数 107.33 MiB、物理内存中位数 46.24 MiB、CPU 1.357%，当分钟内物理内存下降 112.84 MiB。该轮无法还原各采样点的窗口状态，也无法确定瞬时开销的来源。配对复测逐次统计仅有提灯、无可见窗口及有其他窗口三种结果。
+
+The separate closed-panel integration test first opens and closes the real controls, then starts a uniquely named fixture. After that process exited, the extracted release app released its assertion after 90.4 s in presence mode and 90.5 s in activity mode. Both app processes remained alive.
+
+另一个端到端测试先打开并关闭实际面板，再启动独立命名的测试进程。进程退出后，从 ZIP 解包的应用分别在 90.4 秒（存在模式）和 90.5 秒（活动模式）释放系统唤醒请求，应用自身继续运行。
+
+### Startup and sustained activity · 启动与持续运行
+
+From launch to the first visible 83 × 83 lantern, the median of five alternating launches was 273.57 ms for the baseline and 178.21 ms for the candidate. The first run of each copy took 1,067 and 719 ms respectively. System caches were left intact.
+
+从启动到首个 83 × 83 提灯窗口可见，两版交替启动五次的中位数分别为 273.57 ms 和 178.21 ms。两份应用的首次启动分别为 1,067 ms 和 719 ms，未清空系统缓存。
+
+A 600.02-second activity run collected 121 samples. The app and its children used 1.675% of one core. Median RSS was 64.25 MiB, median physical footprint 37.22 MiB and sampled peak footprint 158.61 MiB. Every one-minute footprint sample from minute four through minute ten was 37.22 MiB. The assertion was present at both endpoints and gone after exit. This run overlapped the later UI build and tests. Activity, presence and soak measurements used the final scheduler before the click-away change to `Desktop.swift`. The final ZIP received its own panel, lifecycle, startup and idle checks. Longer-term growth and wake behavior on other hardware remain unmeasured.
+
+600.02 秒活动模式测试共采样 121 次，应用及子进程占用单核 CPU 的 1.675%。RSS 中位数为 64.25 MiB，物理内存中位数 37.22 MiB，采样峰值 158.61 MiB。第 4 至第 10 分钟的逐分钟物理内存均为 37.22 MiB。采样首尾均有唤醒请求，进程退出后已释放。其间另有 UI 构建和测试。活动模式、存在模式与持续运行采用最终调度器，测量时尚未加入 `Desktop.swift` 的点外关闭改动。最终 ZIP 另行通过了面板、守候生命周期、启动及空闲测量。更长周期的内存趋势及其他硬件上的唤醒行为仍有待测量。
+
+## Process scanner · 进程扫描
+
+Each fixture processes 2,048 rows × 128 snapshots. The table gives the median of three alternating trials per version. The parser produced 262,144 rows in every trial. Presence and activity produced 256 and 128 matches respectively in both versions. These timings isolate CPU work on synthetic input and exclude spawning `ps`.
+
+每轮基准处理 2,048 行 × 128 份快照，表中给出两版交替运行三轮的中位耗时。两版每轮均解析出 262,144 行，存在检测和活动检测的命中总数分别为 256 和 128。该基准测量固定输入上的处理开销，不包含启动 `ps` 的时间。
+
+| Workload / 负载 | Baseline / 基线 (ms) | v0.3.0 (ms) |
+| --- | ---: | ---: |
+| Parse process rows / 解析进程行 | 818.88 | 473.84 |
+| Match executable names / 匹配进程名 | 12.24 | 4.92 |
+| Attribute CPU to agent trees / 归属进程树 CPU | 101.18 | 24.03 |
+
+## Architecture and product choices · 架构与功能取舍
+
+- SwiftUI, AppKit and IOKit already provide system windows, accessibility, power assertions and notifications on macOS 14. The old desktop performed a periodic state refresh even at rest and constructed its controls at launch. Addressing those costs preserves the existing binary entry points and preferences without adding a runtime. 原有技术栈可直接使用 macOS 14 的窗口、辅助功能、电源请求和系统通知。本次直接减少空闲刷新和启动时的控件创建，沿用原有入口及偏好格式。
+- The session model schedules the next real deadline. An idle or indefinitely lit lantern with agent watch off has no recurring session timer. A visible countdown updates once per minute. Closing its window releases the view tree. Hot-corner mouse monitoring remains opt-in. 守候模型按下一次需要处理的事件调度；Agent 关闭时，空闲和不限时手动守候都没有周期会话定时器。可见倒计时每分钟刷新，关闭窗口会释放视图树，触发角仍需主动启用。
+- Presence asks `ps` only for executable names. Activity compares CPU deltas on a utility task, caches shared ancestor lookups within a snapshot, and keeps the preceding snapshot for the next comparison. A generation check discards stale results when the configuration changes. Power protection pauses scanning while it rechecks the system condition. 存在模式只查询可执行文件名。活动模式在后台比较 CPU 增量、复用同一快照内的祖先进程查找，并保留上一份快照供下一轮比较。配置切换会丢弃过期结果，电量或温度保护期间仅复查保护状态。
+- KeepingYouAwake demonstrates the usefulness of predefined durations and reopening preferences when the menu item is hidden. PowerToys Awake supports a standalone time limit and optional display-on. Wickwatch now exposes bounded terminal sessions and a Finder reopen path using the existing macOS power and window APIs. KeepingYouAwake 的定时守候和隐藏菜单项后的找回入口，以及 PowerToys Awake 的限时与屏幕常亮选项，对应了演示、离席构建和找回控制面板的实际场景。[KeepingYouAwake](https://github.com/newmarcel/KeepingYouAwake) · [KeepingYouAwake release notes](https://github.com/newmarcel/KeepingYouAwake/blob/main/CHANGELOG.md#v167-2025-07-18) · [PowerToys Awake CLI](https://github.com/microsoft/PowerToys/tree/main/src/modules/awake#command-line-usage)
+
+## Interaction and compatibility · 交互与兼容性
+
+The final release candidate passed 44 Swift tests in seven suites on the M3 Pro. The extracted app exercised all four pages, the three toolbar placements, system and display assertions, command/PID/timed sessions, invalid input and cancellation. Opening a second native app closed the panel and left the 83-point lantern visible. Reopening via Launch Services restored the controls. A separate native host exercised the status button, a tracked menu, a popover and Escape. The outside-click callback was exercised in process. The Mac did not grant global input automation, so that run did not inject a real desktop click. Power guard thresholds and wall-clock transitions were covered in tests, without changing the Mac’s clock or battery level.
+
+最终候选包在 M3 Pro 上通过七组共 44 项 Swift 测试。解包后验证了四个页面、三种工具栏位置、系统与屏幕唤醒请求、命令/PID/限时守候、异常输入和取消。切换到另一款原生应用后，控制面板收起，仅保留 83 点宽的桌面提灯；通过 Launch Services 再次打开可恢复面板。独立原生测试验证了菜单栏按钮、菜单跟踪、弹层和 Esc。点外关闭回调在进程内验证，这台 Mac 未授予全局输入自动化权限，未注入真实桌面点击。电量、热保护及系统时间变化通过测试覆盖，未修改设备时钟或电池状态。
+
+## Reproduce · 复现方法
+
+On a logged-in Mac, run the following commands from the repository root. The desktop probe copies and re-signs the app under a unique temporary bundle ID, controls its own test process, checks its power assertion and removes the test preferences on exit. It leaves your installed app and saved settings in place.
+
+在已登录的 Mac 桌面中，从仓库根目录运行以下命令。脚本复制应用、更换临时 bundle ID 并重新签名，创建专用测试进程，核对唤醒请求，在退出时删除测试偏好。已安装的应用和现有设置继续保留。
+
+```sh
+make check
+make archive verify-archive
+make benchmark
+python3 Tests/Performance/desktop.py dist/Wickwatch.app --scenario activity --seconds 600
+
+# Compile the very same fixture against the baseline.
+git show acd96ab:Sources/Wickwatch/Policy.swift > .build/Policy-baseline.swift
+swiftc -O .build/Policy-baseline.swift Tests/Performance/ScannerBenchmark.swift -o .build/scan-baseline
+.build/scan-baseline
+```
+
+The harness emits one JSON object per desktop scenario. Sampled peak and median values depend on the host, process count, warm caches and window server. Monitor `footprint_change_mib` over longer sessions and repeat runs before drawing conclusions about growth.
+
+桌面脚本按场景输出 JSON。峰值和中位数会受机器、进程数、缓存及窗口服务器影响。可延长采样并重复运行，结合 `footprint_change_mib` 分析长期增长。

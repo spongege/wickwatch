@@ -10,7 +10,8 @@ ifneq ($(wildcard $(TEST_PLUGIN_DIR)/libTestingMacros.dylib),)
 TEST_FLAGS := -Xswiftc -plugin-path -Xswiftc "$(TEST_PLUGIN_DIR)"
 endif
 
-.PHONY: app check archive
+.PHONY: app check archive ui-check benchmark verify-archive
+PERF_SECONDS ?= 60
 app:
 	swift build -c release -Xswiftc -gnone
 	mkdir -p "$(APP)/Contents/MacOS" "$(APP)/Contents/Resources" "$(ICONSET)"
@@ -30,7 +31,31 @@ check:
 	swift test --disable-xctest $(TEST_FLAGS)
 	swift run Wickwatch --system-check
 	python3 Tests/CLI/wait_pid.py "$$(swift build --show-bin-path)/Wickwatch"
+	python3 Tests/CLI/timed.py "$$(swift build --show-bin-path)/Wickwatch"
 
 archive: app
 	ditto -c -k --keepParent --norsrc "$(APP)" "dist/$(ZIP)"
 	cd dist && shasum -a 256 "$(ZIP)" > "$(ZIP).sha256"
+
+# These targets need a logged-in macOS desktop to exercise the AppKit windows.
+ui-check: app
+	"$(APP)/Contents/MacOS/Wickwatch" --ui-check .build/panel.png
+
+benchmark: app
+	swiftc -O Sources/Wickwatch/Policy.swift Tests/Performance/ScannerBenchmark.swift -o .build/scanner-benchmark
+	.build/scanner-benchmark
+	python3 Tests/Performance/desktop.py "$(APP)" --seconds "$(PERF_SECONDS)"
+
+verify-archive:
+	cd dist && shasum -a 256 -c "$(ZIP).sha256"
+	@set -eu; scratch=$$(mktemp -d); trap 'rm -rf "$$scratch"' EXIT; \
+	ditto -x -k "dist/$(ZIP)" "$$scratch"; \
+	app="$$scratch/Wickwatch.app"; exe="$$app/Contents/MacOS/Wickwatch"; \
+	codesign --verify --strict "$$app"; \
+	test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$$app/Contents/Info.plist")" = "$(VERSION)"; \
+	lipo -verify_arch "$$(uname -m)" "$$exe"; \
+	"$$exe" --system-check; \
+	python3 Tests/CLI/wait_pid.py "$$exe"; \
+	python3 Tests/CLI/timed.py "$$exe"; \
+	"$$exe" --ui-check .build/panel.png; \
+	python3 -B Tests/Performance/agent_lifecycle.py "$$app"

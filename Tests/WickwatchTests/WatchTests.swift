@@ -35,31 +35,31 @@ struct WatchTests {
     }
     @Test func testGraceExpiresAtBoundary() {
         var p = WatchPolicy()
-        #expect((p.tick(now: t, idle: 0, mode: .activity, signal: true, protected: false)) == .agents)
-        #expect((p.tick(now: t.addingTimeInterval(89), idle: 0, mode: .activity, signal: false, protected: false)) == .grace)
-        #expect((p.tick(now: t.addingTimeInterval(90), idle: 0, mode: .activity, signal: false, protected: false)) == .none)
+        #expect((p.tick(now: t, idle: 0, mode: .activity, signalAt: t, protected: false)) == .agents)
+        #expect((p.tick(now: t.addingTimeInterval(89), idle: 0, mode: .activity, signalAt: nil, protected: false)) == .grace)
+        #expect((p.tick(now: t.addingTimeInterval(90), idle: 0, mode: .activity, signalAt: nil, protected: false)) == .none)
     }
     @Test func testManualExpiryFallsBackToAgent() {
         var p = WatchPolicy()
         p.start(minutes: 1, now: t, waitForIdle: false)
-        #expect((p.tick(now: t, idle: 0, mode: .presence, signal: true, protected: false)) == .manual)
-        #expect((p.tick(now: t.addingTimeInterval(60), idle: 0, mode: .presence, signal: true, protected: false)) == .agents)
+        #expect((p.tick(now: t, idle: 0, mode: .presence, signalAt: t, protected: false)) == .manual)
+        #expect((p.tick(now: t.addingTimeInterval(60), idle: 0, mode: .presence, signalAt: t.addingTimeInterval(60), protected: false)) == .agents)
         #expect((p.manualUntil) == nil)
     }
     @Test func testProtectionClearsGraceButKeepsManualChoice() {
         var p = WatchPolicy()
-        _ = p.tick(now: t, idle: 0, mode: .activity, signal: true, protected: false)
-        #expect((p.tick(now: t, idle: 0, mode: .activity, signal: true, protected: true)) == .none)
+        _ = p.tick(now: t, idle: 0, mode: .activity, signalAt: t, protected: false)
+        #expect((p.tick(now: t, idle: 0, mode: .activity, signalAt: t, protected: true)) == .none)
         #expect((p.lastSignal) == nil)
         p.start(minutes: 0, now: t, waitForIdle: false)
-        #expect((p.tick(now: t, idle: 0, mode: .activity, signal: true, protected: true)) == .manual)
+        #expect((p.tick(now: t, idle: 0, mode: .activity, signalAt: t, protected: true)) == .manual)
         #expect((p.manualUntil) == .distantFuture)
     }
     @Test func testIdleArmingAndCancel() {
         var p = WatchPolicy()
         p.start(minutes: 25, now: t, waitForIdle: true)
-        #expect((p.tick(now: t, idle: 299, mode: .off, signal: false, protected: false)) == .none)
-        #expect((p.tick(now: t, idle: 300, mode: .off, signal: false, protected: false)) == .manual)
+        #expect((p.tick(now: t, idle: 299, mode: .off, signalAt: nil, protected: false)) == .none)
+        #expect((p.tick(now: t, idle: 300, mode: .off, signalAt: nil, protected: false)) == .manual)
         #expect((p.manualUntil) == t.addingTimeInterval(1500))
         p.cancelManual()
         #expect((p.pendingMinutes) == nil)

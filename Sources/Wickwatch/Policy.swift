@@ -14,13 +14,21 @@ struct ProcessRow: Equatable {
         let fields = line.split(maxSplits: 3, whereSeparator: \.isWhitespace)
         guard fields.count == 4, let pid = Int(fields[0]), let parent = Int(fields[1]) else { return nil }
         let clock = fields[2].split(separator: ":")
-        guard (2...3).contains(clock.count), clock.allSatisfy({ Double($0) != nil }) else { return nil }
-        let cpu = clock.reduce(0.0) { $0 * 60 + (Double($1) ?? 0) }
-        let executable = String(fields[3]).trimmingCharacters(in: .whitespaces)
-        // GUI applications can share a basename with a CLI (for example Codex.app).
-        let base = URL(fileURLWithPath: executable).lastPathComponent.lowercased()
-        let name = executable.contains(".app/Contents/MacOS/") ? base + ".app" : base
-        return Self(pid: pid, parent: parent, cpu: cpu, name: name)
+        guard (2...3).contains(clock.count) else { return nil }
+        var cpu = 0.0
+        for component in clock {
+            guard let value = Double(component), value.isFinite, value >= 0 else { return nil }
+            cpu = cpu * 60 + value
+        }
+        return Self(pid: pid, parent: parent, cpu: cpu, name: executableName(fields[3]))
+    }
+
+    static func executableName(_ executable: Substring) -> String {
+        // ps returns a path or a bare executable name. Do not resolve every row
+        // against the app's working directory just to find its last component.
+        let basename = executable.lastIndex(of: "/").map { executable[executable.index(after: $0)...] } ?? executable
+        let base = basename.trimmingCharacters(in: .whitespaces).lowercased()
+        return executable.contains(".app/Contents/MacOS/") ? base + ".app" : base
     }
 }
 
@@ -28,21 +36,58 @@ struct ProcessScanner {
     static let known = ["claude", "codex", "gemini", "cursor-agent", "copilot", "aider", "opencode"]
     private var previous = [Int: ProcessRow]()
 
+    static func names(in extra: String) -> Set<String> {
+        var names = Set(known)
+        for entry in extra.split(separator: ",") {
+            let name = entry.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !name.isEmpty { names.insert(name) }
+        }
+        return names
+    }
+
+    static func matches<S: Sequence>(_ executables: S, names: Set<String>) -> [String] where S.Element == String {
+        var found = Set<String>()
+        for name in executables where names.contains(name) { found.insert(name) }
+        return found.sorted()
+    }
+
     mutating func sample(_ rows: [ProcessRow], names: Set<String>, mode: WatchMode) -> [String] {
-        var table = [Int: ProcessRow]()
+        guard mode == .activity else {
+            previous.removeAll()
+            guard mode == .presence else { return [] }
+            return Self.matches(rows.lazy.map(\.name), names: names)
+        }
+
+        var table = [Int: ProcessRow](minimumCapacity: rows.count)
         for row in rows { table[row.pid] = row }
         defer { previous = table }
-        guard mode != .off else { return [] }
-        if mode == .presence { return Array(Set(rows.map(\.name)).intersection(names)).sorted() }
+        guard !previous.isEmpty else { return [] }
         var active = Set<String>()
+        // Many busy workers share ancestors. Resolve each chain once per
+        // snapshot, including missing parents, cycles and nested agents.
+        var owner = [Int: String]()
+        var unowned = Set<Int>()
+        var path = [Int]()
+        var visited = Set<Int>()
         for row in rows {
             guard let before = previous[row.pid], before.name == row.name, before.parent == row.parent,
                   row.cpu - before.cpu >= 0.05 else { continue }
+            path.removeAll(keepingCapacity: true)
+            visited.removeAll(keepingCapacity: true)
             var current: ProcessRow? = row
-            var visited = Set<Int>()
-            while let item = current, visited.insert(item.pid).inserted {
-                if names.contains(item.name) { active.insert(item.name); break }
+            var match: String?
+            while let item = current {
+                if let cached = owner[item.pid] { match = cached; break }
+                if unowned.contains(item.pid) || !visited.insert(item.pid).inserted { break }
+                path.append(item.pid)
+                if names.contains(item.name) { match = item.name; break }
                 current = table[item.parent]
+            }
+            if let match {
+                active.insert(match)
+                for id in path { owner[id] = match }
+            } else {
+                unowned.formUnion(path)
             }
         }
         return active.sorted()
@@ -54,6 +99,28 @@ struct WatchPolicy {
     var pendingMinutes: Int?
     private(set) var lastSignal: Date?
     static let grace: TimeInterval = 90
+    static let idleThreshold: TimeInterval = 300
+
+    static func acceptsSample(started: Date, at now: Date) -> Bool {
+        let age = now.timeIntervalSince(started)
+        return age >= 0 && age < grace
+    }
+
+    /// Earliest relevant event; an idle or indefinite manual session has no timer.
+    func nextWake(at now: Date, idle: TimeInterval, nextSample: Date?, retryAssertion: Bool) -> Date? {
+        var deadline = nextSample
+        func consider(_ date: Date) {
+            if deadline.map({ date < $0 }) ?? true { deadline = date }
+        }
+        if let end = manualUntil, end != .distantFuture { consider(end) }
+        if pendingMinutes != nil { consider(now.addingTimeInterval(max(0, Self.idleThreshold - idle))) }
+        if let lastSignal {
+            let end = lastSignal.addingTimeInterval(Self.grace)
+            if end > now { consider(end) }
+        }
+        if retryAssertion { consider(now.addingTimeInterval(3)) }
+        return deadline
+    }
 
     mutating func start(minutes: Int, now: Date, waitForIdle: Bool) {
         pendingMinutes = waitForIdle ? minutes : nil
@@ -77,17 +144,22 @@ struct WatchPolicy {
         manualUntil = end.addingTimeInterval(15 * 60)
     }
 
-    mutating func tick(now: Date, idle: TimeInterval, mode: WatchMode, signal: Bool, protected: Bool) -> Hold {
-        if let minutes = pendingMinutes, idle >= 300 {
+    mutating func tick(now: Date, idle: TimeInterval, mode: WatchMode, signalAt: Date?, protected: Bool) -> Hold {
+        if let minutes = pendingMinutes, idle >= Self.idleThreshold {
             pendingMinutes = nil
             manualUntil = Self.end(minutes, now)
         }
         if let end = manualUntil, end <= now { manualUntil = nil }
         if mode == .off || protected { lastSignal = nil }
-        else if signal { lastSignal = now }
+        else if let signalAt, Self.acceptsSample(started: signalAt, at: now) { lastSignal = signalAt }
+        else if let previous = lastSignal, previous > now {
+            // A backwards wall clock adjustment must not extend grace beyond 90 s.
+            lastSignal = now
+        }
+        else if let previous = lastSignal, now.timeIntervalSince(previous) >= Self.grace { lastSignal = nil }
         if manualUntil != nil { return .manual }
-        guard let lastSignal, now.timeIntervalSince(lastSignal) < Self.grace else { return .none }
-        return signal ? .agents : .grace
+        guard lastSignal != nil else { return .none }
+        return signalAt == lastSignal ? .agents : .grace
     }
 }
 

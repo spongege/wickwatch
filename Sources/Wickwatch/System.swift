@@ -33,11 +33,11 @@ final class PowerLease {
 }
 
 enum Mac {
-    static func sample() throws -> [ProcessRow] {
+    private static func processListing(columns: String) throws -> String {
         let task = Process()
         let pipe = Pipe()
         task.executableURL = URL(fileURLWithPath: "/bin/ps")
-        task.arguments = ["-U", String(getuid()), "-o", "pid=,ppid=,time=,comm="]
+        task.arguments = ["-U", String(getuid()), "-o", columns]
         task.standardOutput = pipe
         try task.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
@@ -45,7 +45,22 @@ enum Mac {
         guard task.terminationStatus == 0, let body = String(data: data, encoding: .utf8) else {
             throw CocoaError(.fileReadUnknown)
         }
-        return body.split(separator: "\n").compactMap(ProcessRow.parse)
+        return body
+    }
+
+    static func sample() throws -> [ProcessRow] {
+        let snapshot = try processListing(columns: "pid=,ppid=,time=,comm=")
+        return snapshot.split(separator: "\n").compactMap(ProcessRow.parse)
+    }
+
+    static func presentAgents(names: Set<String>) throws -> [String] {
+        let listing = try processListing(columns: "comm=")
+        return matchPresentAgents(in: listing, names: names)
+    }
+
+    static func matchPresentAgents(in listing: String, names: Set<String>) -> [String] {
+        let paths = listing.split(separator: "\n")
+        return ProcessScanner.matches(paths.lazy.map(ProcessRow.executableName), names: names)
     }
 
     static var limitedPower: Bool {

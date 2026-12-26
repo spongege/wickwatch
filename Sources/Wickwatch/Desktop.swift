@@ -6,8 +6,8 @@ final class LampPanel: NSPanel {
     let prefs: UserDefaults
     var onTap: (() -> Void)?
     var openControls: (() -> Void)?
-    private let toolbarPanel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                       backing: .buffered, defer: false)
+    private let model: LampState
+    private var toolbarPanel: NSPanel?
     private var overLamp = false
     private var overToolbar = false
     private var hideTask: Task<Void, Never>?
@@ -17,6 +17,7 @@ final class LampPanel: NSPanel {
     private var dragged = false
 
     init(model: LampState) {
+        self.model = model
         prefs = model.prefs
         super.init(contentRect: NSRect(x: 0, y: 0, width: 83, height: 83),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
@@ -31,6 +32,17 @@ final class LampPanel: NSPanel {
         lamp.hoverChanged = { [weak self] inside in self?.setLampHover(inside) }
         contentView = lamp
 
+        NotificationCenter.default.addObserver(self, selector: #selector(toolbarPlacementDidChange(_:)),
+                                               name: .wickwatchToolbarMoved, object: prefs)
+        let area = NSScreen.main?.visibleFrame ?? .zero
+        var origin = CGPoint(x: area.maxX - 110, y: area.minY + 26)
+        if let coord = prefs.string(forKey: "origin") { origin = NSPointFromString(coord) }
+        setFrameOrigin(origin)
+        fitScreen()
+    }
+    private func makeToolbar() -> NSPanel {
+        let toolbarPanel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                                   backing: .buffered, defer: false)
         toolbarPanel.backgroundColor = .clear
         toolbarPanel.isOpaque = false
         toolbarPanel.level = level
@@ -45,19 +57,14 @@ final class LampPanel: NSPanel {
             self?.updateHover()
         }
         toolbarPanel.contentView = buttons
-        NotificationCenter.default.addObserver(self, selector: #selector(toolbarPlacementDidChange(_:)),
-                                               name: .wickwatchToolbarMoved, object: prefs)
-        let area = NSScreen.main?.visibleFrame ?? .zero
-        var origin = CGPoint(x: area.maxX - 110, y: area.minY + 26)
-        if let coord = prefs.string(forKey: "origin") { origin = NSPointFromString(coord) }
-        setFrameOrigin(origin)
-        fitScreen()
+        return toolbarPanel
     }
+
     private var lampScreen: NSScreen? {
         let center = NSPoint(x: frame.midX, y: frame.midY)
         return NSScreen.screens.first { $0.frame.contains(center) } ?? screen ?? NSScreen.main
     }
-    var toolbarFrame: CGRect? { toolbarPanel.isVisible ? toolbarPanel.frame : nil }
+    var toolbarFrame: CGRect? { toolbarPanel?.isVisible == true ? toolbarPanel?.frame : nil }
 
     func setLampHover(_ inside: Bool) {
         overLamp = inside
@@ -68,14 +75,14 @@ final class LampPanel: NSPanel {
         guard let bounds = lampScreen?.visibleFrame else { return }
         setFrameOrigin(NSPoint(x: max(bounds.minX, min(frame.minX, bounds.maxX - frame.width)),
                                y: max(bounds.minY, min(frame.minY, bounds.maxY - frame.height))))
-        if toolbarPanel.isVisible { repositionToolbar() }
+        if let toolbarPanel, toolbarPanel.isVisible { repositionToolbar(toolbarPanel) }
     }
 
     @objc private func toolbarPlacementDidChange(_ notification: Notification) {
-        if toolbarPanel.isVisible { repositionToolbar() }
+        if let toolbarPanel, toolbarPanel.isVisible { repositionToolbar(toolbarPanel) }
     }
 
-    private func repositionToolbar() {
+    private func repositionToolbar(_ toolbarPanel: NSPanel) {
         guard let bounds = lampScreen?.visibleFrame else { return }
         let placement = ToolbarPlacement(rawValue: prefs.string(forKey: ToolbarPlacement.preference) ?? "") ?? .below
         toolbarPanel.setFrame(placement.frame(nextTo: frame, in: bounds), display: true)
@@ -83,11 +90,14 @@ final class LampPanel: NSPanel {
 
     private func updateHover() {
         hideTask?.cancel()
+        hideTask = nil
         if overLamp || overToolbar {
-            guard isVisible, !pressed, !toolbarPanel.isVisible, NSEvent.pressedMouseButtons == 0 else { return }
-            repositionToolbar()
-            toolbarPanel.orderFrontRegardless()
-        } else if toolbarPanel.isVisible {
+            guard isVisible, !pressed, toolbarPanel?.isVisible != true, NSEvent.pressedMouseButtons == 0 else { return }
+            let panel = toolbarPanel ?? makeToolbar()
+            toolbarPanel = panel
+            repositionToolbar(panel)
+            panel.orderFrontRegardless()
+        } else if toolbarPanel?.isVisible == true {
             hideTask = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .milliseconds(180))
                 if !Task.isCancelled { self?.dismissToolbar() }
@@ -97,10 +107,22 @@ final class LampPanel: NSPanel {
 
     func dismissToolbar() {
         hideTask?.cancel()
+        hideTask = nil
         overToolbar = false
         overLamp = false
-        toolbarPanel.orderOut(nil)
+        toolbarPanel?.orderOut(nil)
     }
+
+    func closeLantern() {
+        NotificationCenter.default.removeObserver(self)
+        dismissToolbar()
+        toolbarPanel?.close()
+        toolbarPanel?.contentView = nil
+        toolbarPanel = nil
+        close()
+        contentView = nil
+    }
+
     override func sendEvent(_ event: NSEvent) {
         switch event.type {
         case .leftMouseDown:
@@ -166,14 +188,50 @@ func menuGlyph(lit: Bool) -> NSImage {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+private final class ControlsWindow: NSPanel {
+    private let form: PanelInputs
+
+    init(model: LampState, form: PanelInputs, bounds: CGRect) {
+        self.form = form
+        let style: NSWindow.StyleMask = [.titled, .closable, .utilityWindow]
+        let available = NSWindow.contentRect(forFrameRect: bounds, styleMask: style)
+        let size = CGSize(width: min(412, available.width), height: min(480, available.height))
+        super.init(contentRect: CGRect(origin: .zero, size: size), styleMask: style, backing: .buffered, defer: false)
+        title = "Wickwatch"
+        isReleasedWhenClosed = false
+        isFloatingPanel = true
+        hidesOnDeactivate = false
+        collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+        let controller = NSHostingController(rootView: ControlPanel(model: model, form: form))
+        controller.sizingOptions = []
+        contentViewController = controller
+        setContentSize(size)
+    }
+
+    // Intercept local Command-number shortcuts even when a text field has keyboard focus.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if modifiers == .command, let digits = event.charactersIgnoringModifiers,
+           let number = Int(digits), let page = PanelPage(rawValue: number) {
+            form.page = page
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func cancelOperation(_ sender: Any?) { close() }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model: LampState
     let smoke: Bool
     private var item: NSStatusItem!
-    private var lantern: LampPanel!
+    private var lantern: LampPanel?
     private var hotCorners: HotCornerMonitor?
-    private let panel = NSPanel(contentRect: .zero, styleMask: [.titled, .closable, .utilityWindow],
-                                backing: .buffered, defer: false)
+    private var panel: ControlsWindow?
+    private var outsideClickMonitor: Any?
+    private lazy var form = PanelInputs(prefs: model.prefs)
     var previewPath: String?
     private var shownState: Bool?
 
@@ -182,15 +240,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.target = self
         item.button?.action = #selector(togglePanel)
-        panel.title = "Wickwatch"
-        panel.isReleasedWhenClosed = false
-        panel.isFloatingPanel = true
-        panel.hidesOnDeactivate = false
-        panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        panel.contentViewController = NSHostingController(rootView: ControlPanel(model: model))
-        lantern = LampPanel(model: model)
-        lantern.onTap = { [weak self] in self?.showControls(fromLantern: true) }
-        lantern.openControls = { [weak self] in self?.showControls(fromLantern: true, toggle: false) }
         model.companionChanged = { [weak self] in self?.syncLantern() }
         model.appearanceChanged = { [weak self] in self?.syncStatus() }
         syncLantern()
@@ -205,60 +254,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         hotCorners?.start()
         model.launch()
-        if smoke {
-            let toolbarOK = checkToolbar()
-            model.start(minutes: 1, delayed: false)
-            lantern.openControls?()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [self] in
-                print("UI check: panel=\(panel.isVisible) lantern=\(lantern.isVisible) icon=\(item.button?.image != nil) awake=\(model.active)")
-                let ok = toolbarOK && panel.isVisible && lantern.isVisible && item.button?.image != nil && model.active
-                var captured = true
-                if let previewPath, let view = panel.contentView {
-                    view.layoutSubtreeIfNeeded()
-                    if let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
-                        view.cacheDisplay(in: view.bounds, to: bitmap)
-                        do { try bitmap.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: previewPath)) }
-                        catch { captured = false }
-                    } else { captured = false }
-                }
-                model.cancel()
-                print("Panel, desktop lantern, menu icon, power assertion: \(ok && !model.active ? "OK" : "FAILED")")
-                if !ok || !captured || model.active { exit(1) }
-                NSApp.terminate(nil)
-            }
-        }
+        if smoke { Task { @MainActor in await checkInterface() } }
     }
-    private func checkToolbar() -> Bool {
-        guard let bounds = lantern.screen?.visibleFrame else { return false }
-        var ok = true
-        for placement in ToolbarPlacement.allCases {
-            model.prefs.set(placement.rawValue, forKey: ToolbarPlacement.preference)
-            NotificationCenter.default.post(name: .wickwatchToolbarMoved, object: model.prefs)
-            lantern.setLampHover(true)
-            let expected = placement.frame(nextTo: lantern.frame, in: bounds)
-            guard let actual = lantern.toolbarFrame, bounds.contains(actual),
-                  abs(actual.minX - expected.minX) <= 1, abs(actual.minY - expected.minY) <= 1,
-                  actual.size == expected.size else {
-                print("Toolbar \(placement.rawValue): expected \(expected), actual \(String(describing: lantern.toolbarFrame))")
-                ok = false
-                continue
-            }
-        }
-        model.companion = false
-        ok = ok && lantern.toolbarFrame == nil && !lantern.isVisible
-        model.companion = true
-        lantern.setLampHover(true)
-        lantern.openControls?()
-        ok = ok && panel.isVisible && lantern.toolbarFrame == nil
-        print("Lantern toolbar: three placements, screen bounds, hide lantern, open controls: \(ok ? "OK" : "FAILED")")
-        return ok
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showControls(fromLantern: false, toggle: false)
+        return true
     }
+
+    func applicationDidResignActive(_ notification: Notification) { panel?.close() }
     func applicationDidChangeScreenParameters(_ notification: Notification) { lantern?.fitScreen() }
-    func applicationWillTerminate(_ notification: Notification) { hotCorners?.stop(); model.stop() }
-    private func syncLantern() {
-        if model.companion { lantern.orderFrontRegardless() }
-        else { lantern.dismissToolbar(); lantern.orderOut(nil) }
+    func applicationWillTerminate(_ notification: Notification) {
+        panel?.close()
+        hotCorners?.stop()
+        lantern?.closeLantern()
+        model.stop()
     }
+
+    private func syncLantern() {
+        if model.companion {
+            if lantern == nil {
+                let lamp = LampPanel(model: model)
+                lamp.onTap = { [weak self] in self?.showControls(fromLantern: true) }
+                lamp.openControls = { [weak self] in self?.showControls(fromLantern: true, toggle: false) }
+                lantern = lamp
+            }
+            lantern?.orderFrontRegardless()
+        } else {
+            lantern?.closeLantern()
+            lantern = nil
+        }
+    }
+
     private func syncStatus() {
         if shownState != model.active {
             shownState = model.active
@@ -267,22 +294,146 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         item.button?.toolTip = "Wickwatch · " + model.headline + "\n" + model.detail
         item.button?.setAccessibilityLabel("Wickwatch · " + model.headline)
     }
+
     @objc func togglePanel() { showControls(fromLantern: false) }
 
     private func showControls(fromLantern: Bool, toggle: Bool = true) {
-        lantern.dismissToolbar()
-        if toggle && panel.isVisible { panel.orderOut(nil); return }
-        let buttonWindow = item.button?.window
-        let anchor = fromLantern ? lantern.frame : (buttonWindow?.frame ?? lantern.frame)
-        let screen = NSScreen.screens.first { $0.frame.intersects(anchor) } ?? NSScreen.main
-        if let bounds = screen?.visibleFrame, let content = panel.contentViewController?.view {
-            let size = panel.frameRect(forContentRect: .init(origin: .zero, size: content.fittingSize)).size
-            let x = min(bounds.maxX - size.width, max(bounds.minX, anchor.midX - size.width / 2))
-            let lower = anchor.minY - size.height - 5
-            let y = lower >= bounds.minY ? lower : min(bounds.maxY - size.height, anchor.maxY + 5)
-            panel.setFrame(.init(origin: .init(x: x, y: max(bounds.minY, y)), size: size), display: true)
-        }
+        lantern?.dismissToolbar()
+        if toggle, let panel, panel.isVisible { panel.close(); return }
+        let anchor = (fromLantern ? lantern?.frame : item.button?.window?.frame) ?? lantern?.frame
+        let screen = anchor.flatMap { rect in NSScreen.screens.first { $0.frame.intersects(rect) } } ?? NSScreen.main
+        guard let bounds = screen?.visibleFrame else { return }
+        let panel = self.panel ?? ControlsWindow(model: model, form: form, bounds: bounds)
+        self.panel = panel
+        panel.delegate = self
+        let anchorRect = anchor ?? CGRect(x: bounds.midX, y: bounds.maxY, width: 0, height: 0)
+        let size = panel.frame.size
+        let x = max(bounds.minX, min(bounds.maxX - size.width, anchorRect.midX - size.width / 2))
+        let lower = anchorRect.minY - size.height - 5
+        let y = lower >= bounds.minY ? lower : min(bounds.maxY - size.height, anchorRect.maxY + 5)
+        panel.setFrameOrigin(.init(x: x, y: max(bounds.minY, y)))
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
+        if outsideClickMonitor == nil {
+            // A nonactivating window (or the desktop) may receive a click without an app switch.
+            // Global mouse monitors exclude our own events, so edits, menus and child popovers
+            // keep normal AppKit tracking. No keyboard events or Accessibility permission needed.
+            outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) { [weak self, weak panel] event in
+                guard let self, let panel, self.panel === panel else { return }
+                self.handleOutsideClick(at: HotCornerMonitor.screenPoint(for: event), in: panel)
+            }
+        }
+    }
+
+    private func handleOutsideClick(at point: NSPoint, in panel: ControlsWindow) {
+        // The menu bar host can forward a status-item click to this process. Let its button
+        // finish toggling the existing panel instead of closing it early on mouse-down.
+        if let button = item.button, let window = button.window,
+           window.convertToScreen(button.convert(button.bounds, to: nil)).contains(point) { return }
+        panel.close()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let closing = notification.object as? ControlsWindow, closing === panel else { return }
+        if let outsideClickMonitor { NSEvent.removeMonitor(outsideClickMonitor) }
+        outsideClickMonitor = nil
+        // Keep drafts and the selected page. Drop the hidden SwiftUI tree, its tasks and observers.
+        closing.contentViewController = nil
+        form.qr = false
+        form.copied = false
+        panel = nil
+    }
+
+    private func checkToolbar() -> Bool {
+        guard let lamp = lantern, let bounds = lamp.screen?.visibleFrame else { return false }
+        for placement in ToolbarPlacement.allCases {
+            model.prefs.set(placement.rawValue, forKey: ToolbarPlacement.preference)
+            NotificationCenter.default.post(name: .wickwatchToolbarMoved, object: model.prefs)
+            lamp.setLampHover(true)
+            let expected = placement.frame(nextTo: lamp.frame, in: bounds)
+            guard let actual = lamp.toolbarFrame, bounds.contains(actual),
+                  abs(actual.minX - expected.minX) <= 1, abs(actual.minY - expected.minY) <= 1,
+                  actual.size == expected.size else {
+                print("Toolbar \(placement.rawValue): expected \(expected), actual \(String(describing: lamp.toolbarFrame))")
+                return false
+            }
+        }
+        model.companion = false
+        guard lamp.toolbarFrame == nil, !lamp.isVisible, lantern == nil else { return false }
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        guard panel?.isVisible == true else { return false }
+        model.companion = true
+        lantern?.setLampHover(true)
+        lantern?.openControls?()
+        return lantern?.isVisible == true && panel?.isVisible == true && lantern?.toolbarFrame == nil
+    }
+
+    private func checkInterface() async {
+        guard panel == nil, checkToolbar(), let window = panel, item.button?.image != nil else {
+            print("UI check failed: toolbar placement, desktop visibility, menu icon or reopen")
+            exit(1)
+        }
+        model.toggleManualSession()
+        guard model.active else { print("UI check failed: manual power assertion"); exit(1) }
+        for page in [PanelPage.agents, .connect, .shortcuts, .session] {
+            let digit = String(page.rawValue)
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                               windowNumber: window.windowNumber, context: nil, characters: digit,
+                                               charactersIgnoringModifiers: digit, isARepeat: false, keyCode: 0),
+                  window.performKeyEquivalent(with: event), form.page == page else {
+                print("UI check failed: Command-\(digit)")
+                exit(1)
+            }
+            try? await Task.sleep(for: .milliseconds(180))
+            guard let view = window.contentView, view.bounds.width > 0, view.bounds.height > 0 else {
+                print("UI check failed: no content for \(page)")
+                exit(1)
+            }
+            view.layoutSubtreeIfNeeded()
+            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                print("UI check failed: render \(page)")
+                exit(1)
+            }
+            view.cacheDisplay(in: view.bounds, to: bitmap)
+            if page == .session, let previewPath {
+                guard let png = bitmap.representation(using: .png, properties: [:]) else { exit(1) }
+                do { try png.write(to: URL(fileURLWithPath: previewPath)) }
+                catch { print("UI check failed: \(error)"); exit(1) }
+            }
+        }
+        form.page = .agents
+        form.extra = "unsaved-ui-check"
+        if let button = item.button, let itemWindow = button.window {
+            let frame = itemWindow.convertToScreen(button.convert(button.bounds, to: nil))
+            handleOutsideClick(at: CGPoint(x: frame.midX, y: frame.midY), in: window)
+            guard panel === window else { print("UI check failed: early dismissal on status item"); exit(1) }
+        }
+        // Exercise the global mouse callback without posting a system-wide input event.
+        handleOutsideClick(at: .init(x: window.frame.midX, y: window.frame.minY - 5), in: window)
+        guard panel == nil, outsideClickMonitor == nil, window.contentViewController == nil, model.active else {
+            print("UI check failed: outside-click dismissal or cleanup"); exit(1)
+        }
+        togglePanel()
+        guard let reopened = panel, reopened.isVisible, form.page == .agents, form.extra == "unsaved-ui-check" else {
+            print("UI check failed: reopen with selected tab and draft"); exit(1)
+        }
+        // Local window focus changes also happen while editing inside a popover.
+        let child = NSPanel(contentRect: .init(x: 0, y: 0, width: 80, height: 48), styleMask: .titled,
+                            backing: .buffered, defer: false)
+        reopened.addChildWindow(child, ordered: .above)
+        child.makeKeyAndOrderFront(nil)
+        guard panel === reopened, reopened.isVisible else { print("UI check failed: child interaction"); exit(1) }
+        reopened.removeChildWindow(child)
+        child.close()
+        // Ask AppKit to perform the real activation transition. No events are sent to other apps.
+        NSApp.deactivate()
+        for _ in 0..<25 where panel != nil { try? await Task.sleep(for: .milliseconds(40)) }
+        guard panel == nil, !reopened.isVisible, outsideClickMonitor == nil, model.active else {
+            print("UI check failed: application deactivation or session continuity"); exit(1)
+        }
+        model.cancel()
+        guard !model.active else { print("UI check failed: assertion release"); exit(1) }
+        print("UI check: toolbar placement, hidden lantern recovery, four page shortcuts and renders, outside click, child interaction, app deactivation, reopen with draft, assertion release: OK")
+        NSApp.terminate(nil)
     }
 }

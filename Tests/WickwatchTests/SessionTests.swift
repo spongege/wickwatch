@@ -11,12 +11,12 @@ struct SessionTests {
         policy.addQuarterHour(now: start.addingTimeInterval(59))
         #expect(policy.manualUntil == start.addingTimeInterval(16 * 60))
         policy.addQuarterHour(now: start.addingTimeInterval(16 * 60))
-        #expect(policy.tick(now: start.addingTimeInterval(16 * 60), idle: 0, mode: .off, signal: false, protected: false) == .none)
+        #expect(policy.tick(now: start.addingTimeInterval(16 * 60), idle: 0, mode: .off, signalAt: nil, protected: false) == .none)
     }
 
     @Test func extensionLeavesPendingUnlimitedAndAutomaticWatchesAlone() {
         var policy = WatchPolicy()
-        _ = policy.tick(now: start, idle: 0, mode: .activity, signal: true, protected: false)
+        _ = policy.tick(now: start, idle: 0, mode: .activity, signalAt: start, protected: false)
         policy.addQuarterHour(now: start)
         #expect(policy.manualUntil == nil)
         #expect(policy.lastSignal == start)

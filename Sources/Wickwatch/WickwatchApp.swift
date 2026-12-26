@@ -8,15 +8,15 @@ struct WickwatchApp {
         if arguments.first == "--wait-pid" {
             exit(ProcessWatch.run(arguments.dropFirst()))
         }
+        if arguments.first == "--for" {
+            exit(TimedSession.run(arguments.dropFirst()))
+        }
         if arguments.first == "--run" {
             guard arguments.count > 1 else {
                 FileHandle.standardError.write(Data("Usage: Wickwatch --run COMMAND [ARG ...]\n".utf8))
                 exit(64)
             }
-            let strings = (["caffeinate", "-i", "--"] + arguments.dropFirst()).map { strdup($0) } + [nil]
-            strings.withUnsafeBufferPointer { _ = execv("/usr/bin/caffeinate", $0.baseAddress!) }
-            perror("caffeinate")
-            exit(71)
+            exit(runCaffeinate(["-i", "--"] + arguments.dropFirst()))
         }
         if arguments.first == "--artwork", arguments.count == 2 {
             _ = NSApplication.shared
@@ -34,22 +34,59 @@ struct WickwatchApp {
             } catch { print(error); exit(1) }
         }
         let smoke = arguments.first == "--ui-check" && arguments.count <= 2
-        guard smoke || arguments.isEmpty else {
-            print("Wickwatch | --run COMMAND [ARG ...] | --wait-pid PID | --system-check | --ui-check")
-            exit(arguments == ["--help"] ? 0 : 64)
+        let agentCheck = arguments.first == "--agent-check"
+        guard smoke || agentCheck || arguments.isEmpty else {
+            let help = """
+            Wickwatch                         Open the menu bar app
+            Wickwatch --for DURATION [--display]
+                                              Stay awake for 1 second to 12 hours
+                                              Examples: 25 (minutes), 90s, 45m, 2h
+            Wickwatch --run COMMAND [ARG ...]  Stay awake while a command runs
+            Wickwatch --wait-pid PID          Stay awake until a process exits
+            Wickwatch --system-check          Check process sampling and power assertions
+            Wickwatch --ui-check [PNG]        Exercise the desktop UI
+            """
+            if arguments == ["--help"] { print(help); exit(EX_OK) }
+            FileHandle.standardError.write(Data((help + "\n").utf8))
+            exit(EX_USAGE)
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
-        let domain = "Wickwatch.check." + UUID().uuidString
-        let defaults = smoke ? UserDefaults(suiteName: domain)! : .standard
-        let delegate = AppDelegate(model: LampState(prefs: defaults), smoke: smoke)
+        // PID-based suites let the external check clean up even if it interrupts the run.
+        let domain = "Wickwatch.check." + (agentCheck ? String(getpid()) : UUID().uuidString)
+        let defaults = smoke || agentCheck ? UserDefaults(suiteName: domain)! : .standard
+        var initialNames: Set<String>?
+        if agentCheck {
+            guard arguments.count == 3, let mode = WatchMode(rawValue: arguments[1]), mode != .off,
+                  !arguments[2].isEmpty else { exit(EX_USAGE) }
+            defaults.setPersistentDomain(["mode": mode.rawValue, "companion": false, "protect": false],
+                                         forName: domain)
+            initialNames = [arguments[2]]
+        }
+        let delegate = AppDelegate(model: LampState(prefs: defaults, initialNames: initialNames), smoke: smoke)
         if smoke && arguments.count == 2 { delegate.previewPath = arguments[1] }
         app.delegate = delegate
-        if smoke {
+        if agentCheck {
+            _ = NotificationCenter.default.addObserver(forName: NSApplication.didFinishLaunchingNotification,
+                                                        object: app, queue: .main) { _ in
+                // The delegate and WindowServer have registered the normal menu item by the next turn.
+                DispatchQueue.main.async {
+                    delegate.togglePanel()
+                    guard let panel = app.windows.first(where: { $0.isVisible && $0.title == "Wickwatch" })
+                    else { print("Agent check failed: controls did not open"); exit(1) }
+                    panel.close()
+                    guard !panel.isVisible, panel.contentViewController == nil
+                    else { print("Agent check failed: controls did not close"); exit(1) }
+                    FileHandle.standardOutput.write(Data("Controls closed\n".utf8))
+                }
+            }
+        }
+        if smoke || agentCheck {
             _ = NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
                 UserDefaults.standard.removePersistentDomain(forName: domain)
             }
         }
-        app.run()
+        // NSApplication keeps a weak delegate, including in optimized release builds.
+        withExtendedLifetime(delegate) { app.run() }
     }
 }

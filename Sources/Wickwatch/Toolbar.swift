@@ -81,26 +81,49 @@ struct LanternToolbar: View {
     var body: some View {
         let layout = placement == .below ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 2))
         layout {
-            action("power", model.manual ? tr("End manual session", "结束手动守候") : tr("Start manual session", "开始手动守候"),
+            ToolbarAction("power", model.manual ? tr("End manual session", "结束手动守候") : tr("Start manual session", "开始手动守候"),
                    selected: model.manual, perform: model.toggleManualSession)
                 .disabled(!model.manual && model.selectedMinutes == nil)
-            action("terminal", model.mode == .off ? tr("Turn on agent watch", "开启 Agent 守候") : tr("Turn off agent watch", "关闭 Agent 守候"),
+            ToolbarAction("terminal", model.mode == .off ? tr("Turn on agent watch", "开启 Agent 守候") : tr("Turn off agent watch", "关闭 Agent 守候"),
                    selected: model.mode != .off, perform: model.toggleAgentWatch)
-            action("slider.horizontal.3", tr("Open controls", "打开控制面板"), perform: openPanel)
+            ToolbarAction("slider.horizontal.3", tr("Open controls", "打开控制面板"), perform: openPanel)
         }
         .padding(5)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
         .accessibilityElement(children: .contain)
     }
+}
 
-    private func action(_ symbol: String, _ label: String, selected: Bool = false, perform: @escaping () -> Void) -> some View {
+private struct ToolbarAction: View {
+    let symbol: String
+    let label: String
+    let selected: Bool
+    let perform: () -> Void
+    @ViewState private var hovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    init(_ symbol: String, _ label: String, selected: Bool = false, perform: @escaping () -> Void) {
+        self.symbol = symbol
+        self.label = label
+        self.selected = selected
+        self.perform = perform
+    }
+
+    var body: some View {
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 15, weight: .medium))
                 .frame(width: 30, height: 30)
-                .background(selected ? Color.accentColor.opacity(0.24) : .clear, in: RoundedRectangle(cornerRadius: 7))
+                .background(selected ? Color.accentColor.opacity(0.24) : Color.primary.opacity(hovered ? 0.10 : 0),
+                            in: RoundedRectangle(cornerRadius: 7))
+                .overlay(alignment: .bottom) {
+                    if selected { Capsule().fill(.primary).frame(width: 8, height: 2).padding(.bottom, 3) }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovered = $0 }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hovered)
         .help(label)
         .accessibilityLabel(label)
         .accessibilityAddTraits(selected ? .isSelected : [])
