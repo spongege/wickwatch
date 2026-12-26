@@ -10,7 +10,7 @@ ifneq ($(wildcard $(TEST_PLUGIN_DIR)/libTestingMacros.dylib),)
 TEST_FLAGS := -Xswiftc -plugin-path -Xswiftc "$(TEST_PLUGIN_DIR)"
 endif
 
-.PHONY: app check archive ui-check benchmark verify-archive
+.PHONY: app check archive ui-check benchmark verify-archive refresh-artwork
 PERF_SECONDS ?= 60
 app:
 	swift build -c release -Xswiftc -gnone
@@ -18,14 +18,17 @@ app:
 	cp "$$(swift build -c release --show-bin-path)/Wickwatch" "$(APP)/Contents/MacOS/Wickwatch"
 	strip -S "$(APP)/Contents/MacOS/Wickwatch"
 	cp Info.plist "$(APP)/Contents/Info.plist"
-	"$(APP)/Contents/MacOS/Wickwatch" --artwork .build/lantern.png
 	for size in 16 32 128 256 512; do \
-		sips -z $$size $$size .build/lantern.png --out "$(ICONSET)/icon_$${size}x$${size}.png" >/dev/null && \
-		sips -z $$((size*2)) $$((size*2)) .build/lantern.png --out "$(ICONSET)/icon_$${size}x$${size}@2x.png" >/dev/null || exit 1; \
+		sips -z $$size $$size Artwork/Wickwatch.png --out "$(ICONSET)/icon_$${size}x$${size}.png" >/dev/null && \
+		sips -z $$((size*2)) $$((size*2)) Artwork/Wickwatch.png --out "$(ICONSET)/icon_$${size}x$${size}@2x.png" >/dev/null || exit 1; \
 	done
 	iconutil -c icns "$(ICONSET)" -o "$(APP)/Contents/Resources/Wickwatch.icns"
 	codesign --force --sign - "$(APP)"
 	codesign --verify --strict "$(APP)"
+
+# Refresh the exported 1024px icon on a logged-in Mac after changing AppArtwork.
+refresh-artwork:
+	swift run Wickwatch --artwork Artwork/Wickwatch.png
 
 check:
 	swift test --disable-xctest $(TEST_FLAGS)

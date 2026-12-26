@@ -60,7 +60,7 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 构建与验证
 
-在 macOS 安装支持 Swift 6 的 Xcode 或 Command Line Tools，以及 Python 3。应用无外部包依赖。SwiftUI 和 AppKit 绘制提灯、菜单栏图形和图标，IOKit 管理唤醒请求，PID 守候通过内核退出事件结束。
+在 macOS 安装支持 Swift 6 的 Xcode 或 Command Line Tools，以及 Python 3。应用无外部包依赖。SwiftUI 和 AppKit 绘制提灯、菜单栏图形和图标，打包使用由 Swift 绘图导出的 1,024 像素图标；修改图标后可在已登录的 Mac 上运行 `make refresh-artwork` 更新。IOKit 管理唤醒请求，PID 守候通过内核退出事件结束。
 
 ```sh
 make check                   # Swift 测试、真实唤醒请求、CLI 集成测试

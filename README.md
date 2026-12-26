@@ -60,7 +60,7 @@ A timed assertion ends at its deadline or on Ctrl-C. A PID watch ends when its t
 
 ## Build and verify
 
-Use Xcode or Command Line Tools with Swift 6 and Python 3 on macOS. The app has no external package dependencies. SwiftUI and AppKit draw the lantern, menu item and icon. IOKit manages power assertions, and the PID watcher uses a kernel exit event.
+Use Xcode or Command Line Tools with Swift 6 and Python 3 on macOS. The app has no external package dependencies. SwiftUI and AppKit draw the lantern, menu item and icon. Packaging uses a 1,024-pixel export of the Swift artwork so the archive build needs no running GUI. Use `make refresh-artwork` after editing the icon. IOKit manages power assertions, and the PID watcher uses a kernel exit event.
 
 ```sh
 make check                   # Swift tests, real power assertions and CLI integration
