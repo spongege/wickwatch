@@ -53,7 +53,7 @@ verify-archive:
 	app="$$scratch/Wickwatch.app"; exe="$$app/Contents/MacOS/Wickwatch"; \
 	codesign --verify --strict "$$app"; \
 	test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$$app/Contents/Info.plist")" = "$(VERSION)"; \
-	lipo -verify_arch "$$(uname -m)" "$$exe"; \
+	lipo "$$exe" -verify_arch "$$(uname -m)"; \
 	"$$exe" --system-check; \
 	python3 Tests/CLI/wait_pid.py "$$exe"; \
 	python3 Tests/CLI/timed.py "$$exe"; \

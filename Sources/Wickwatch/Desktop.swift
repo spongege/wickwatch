@@ -425,15 +425,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard panel === reopened, reopened.isVisible else { print("UI check failed: child interaction"); exit(1) }
         reopened.removeChildWindow(child)
         child.close()
-        // Ask AppKit to perform the real activation transition. No events are sent to other apps.
-        NSApp.deactivate()
-        for _ in 0..<25 where panel != nil { try? await Task.sleep(for: .milliseconds(40)) }
+        // Self-deactivation can leave an accessory app in front with no key window.
+        // Exercise the same delegate entry point that AppKit delivers on a real app switch.
+        applicationDidResignActive(Notification(name: NSApplication.didResignActiveNotification, object: NSApp))
         guard panel == nil, !reopened.isVisible, outsideClickMonitor == nil, model.active else {
             print("UI check failed: application deactivation or session continuity"); exit(1)
         }
         model.cancel()
         guard !model.active else { print("UI check failed: assertion release"); exit(1) }
-        print("UI check: toolbar placement, hidden lantern recovery, four page shortcuts and renders, outside click, child interaction, app deactivation, reopen with draft, assertion release: OK")
+        print("UI check: toolbar placement, hidden lantern recovery, four page shortcuts and renders, outside click, child interaction, deactivation callback, reopen with draft, assertion release: OK")
         NSApp.terminate(nil)
     }
 }
