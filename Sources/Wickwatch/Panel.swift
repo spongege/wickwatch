@@ -229,8 +229,10 @@ private struct AgentControls: View {
                 Text(tr("CPU activity", "CPU 活动")).tag(WatchMode.activity)
                 Text(tr("Presence", "进程存在")).tag(WatchMode.presence)
             }.pickerStyle(.segmented).labelsHidden()
-            Text(tr("Activity includes child processes. The lamp stays lit for 90 seconds after the last signal.",
-                    "活动模式包含子进程。最后一次信号消失后，提灯会再亮 90 秒。"))
+            Picker(tr("Keep awake after the last signal", "最后一次信号后继续守候"), selection: $model.agentGrace) {
+                ForEach(AgentGrace.allCases, id: \.self) { Text($0.durationLabel).tag($0) }
+            }.pickerStyle(.menu)
+            Text(tr("CPU activity includes child processes.", "CPU 活动检测包含子进程。"))
                 .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             Divider()
             Toggle(tr("Pause on low battery or high temperature", "低电量或高温时暂停自动守候"), isOn: $model.protect)

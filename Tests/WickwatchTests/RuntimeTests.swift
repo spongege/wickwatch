@@ -180,6 +180,59 @@ struct RuntimeTests {
         #expect(!WatchPolicy.acceptsSample(started: observed, at: now))
     }
 
+    @Test func fiveMinuteGraceUsesTheOriginalObservationAndRejectsStaleSamples() {
+        var policy = WatchPolicy(grace: .fiveMinutes)
+        _ = policy.tick(now: now, idle: 0, mode: .presence, signalAt: now, protected: false)
+        let beforeEnd = now.addingTimeInterval(299)
+        #expect((policy.tick(now: beforeEnd, idle: 0, mode: .presence, signalAt: nil, protected: false)) == .grace)
+        #expect(policy.nextWake(at: beforeEnd, idle: 0, nextSample: nil, retryAssertion: false) == now.addingTimeInterval(300))
+        #expect((policy.tick(now: now.addingTimeInterval(300), idle: 0, mode: .presence, signalAt: nil, protected: false)) == .none)
+        for age in [90.0, 150.0] {
+            let completed = now.addingTimeInterval(age)
+            #expect(!policy.acceptsSignal(started: now, at: completed))
+            #expect((policy.tick(now: completed, idle: 0, mode: .presence, signalAt: now, protected: false)) == .none)
+        }
+    }
+
+    @Test func changingGraceReschedulesOnlyAnUnexpiredWatch() {
+        var policy = WatchPolicy()
+        _ = policy.tick(now: now, idle: 0, mode: .activity, signalAt: now, protected: false)
+        let changed = now.addingTimeInterval(45)
+        policy.changeGrace(to: .fiveMinutes, at: changed)
+        #expect(policy.nextWake(at: changed, idle: 0, nextSample: nil, retryAssertion: false) == now.addingTimeInterval(300))
+        policy.changeGrace(to: .short, at: changed)
+        #expect((policy.tick(now: changed, idle: 0, mode: .activity, signalAt: nil, protected: false)) == .none)
+        #expect(!policy.acceptsSignal(started: now, at: changed))
+        // A settings action can arrive just before the expired timer's callback runs.
+        _ = policy.tick(now: changed, idle: 0, mode: .activity, signalAt: changed, protected: false)
+        let expired = changed.addingTimeInterval(30)
+        policy.changeGrace(to: .fiveMinutes, at: expired)
+        #expect((policy.tick(now: expired, idle: 0, mode: .activity, signalAt: nil, protected: false)) == .none)
+    }
+
+    @Test @MainActor func gracePreferenceRestoresAndDoesNotInterruptManualSessions() throws {
+        let domain = "Wickwatch.tests." + UUID().uuidString
+        let defaults = try #require(UserDefaults(suiteName: domain))
+        defer { defaults.removePersistentDomain(forName: domain) }
+        #expect(LampState(prefs: defaults).agentGrace == .standard)
+        defaults.set(-10, forKey: AgentGrace.preference)
+        #expect(LampState(prefs: defaults).agentGrace == .standard)
+        defaults.set("bad", forKey: AgentGrace.preference)
+        let model = LampState(prefs: defaults)
+        #expect(model.agentGrace == .standard)
+        defer { model.stop() }
+        model.launch()
+        model.start(minutes: 25, delayed: false)
+        let deadline = try #require(model.end)
+        model.agentGrace = .fiveMinutes
+        #expect(model.active && model.scheduledWake == deadline)
+        #expect(defaults.integer(forKey: AgentGrace.preference) == 300)
+        model.stop()
+        model.launch()
+        #expect(model.agentGrace == .fiveMinutes && !model.active && model.scheduledWake == nil)
+        #expect(LampState(prefs: defaults).agentGrace == .fiveMinutes)
+    }
+
     @Test func relatedWorkersAreAttributedToTheirNearestAgent() {
         let names: Set<String> = ["claude", "codex"]
         func tree(cpu: Double) -> [ProcessRow] {

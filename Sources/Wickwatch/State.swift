@@ -1,11 +1,21 @@
 import AppKit
 import SwiftUI
 
+extension AgentGrace {
+    var durationLabel: String {
+        if rawValue.isMultiple(of: 60) {
+            let minutes = rawValue / 60
+            return tr("\(minutes) minutes", "\(minutes) 分钟")
+        }
+        return tr("\(rawValue) seconds", "\(rawValue) 秒")
+    }
+}
+
 @MainActor
 final class LampState: ObservableObject {
     let prefs: UserDefaults
     private let lease = PowerLease()
-    private var policy = WatchPolicy()
+    private var policy: WatchPolicy
     private var scanner = ProcessScanner()
     private(set) var clock: Timer?
     private static let scanInterval: TimeInterval = 3
@@ -27,6 +37,7 @@ final class LampState: ObservableObject {
         let waiting: Bool
         let limited: Bool
         let mode: WatchMode
+        let grace: AgentGrace
         let agents: [String]
     }
 
@@ -52,6 +63,13 @@ final class LampState: ObservableObject {
         if lastEnabled != .off { prefs.set(lastEnabled.rawValue, forKey: "lastWatchMode") }
         prefs.set(mode.rawValue, forKey: "mode")
         resetWatch()
+    }}
+    @Published var agentGrace: AgentGrace { didSet {
+        guard agentGrace != oldValue else { return }
+        prefs.set(agentGrace.rawValue, forKey: AgentGrace.preference)
+        let now = Date()
+        policy.changeGrace(to: agentGrace, at: now)
+        refresh(at: now)
     }}
     @Published var keepDisplay: Bool { didSet { prefs.set(keepDisplay, forKey: "display"); refresh() } }
     @Published var protect: Bool { didSet {
@@ -82,6 +100,9 @@ final class LampState: ObservableObject {
         self.prefs = prefs
         self.powerLimited = powerLimited
         self.presenceScan = presenceScan
+        let savedGrace = (prefs.object(forKey: AgentGrace.preference) as? Int).flatMap(AgentGrace.init(rawValue:)) ?? .standard
+        agentGrace = savedGrace
+        policy = WatchPolicy(grace: savedGrace)
         sessionLength = (prefs.object(forKey: "sessionLength") as? Int).flatMap(SessionLength.init(rawValue:)) ?? .short
         let savedMinutes = prefs.integer(forKey: "customMinutes")
         customMinutes = (1...720).contains(savedMinutes) ? savedMinutes : 45
@@ -124,7 +145,7 @@ final class LampState: ObservableObject {
         nextSample = nil
         nextPowerCheck = nil
         scanner = ProcessScanner()
-        policy = WatchPolicy()
+        policy = WatchPolicy(grace: agentGrace)
         if end != nil { end = nil }
         if waiting { waiting = false }
         if hold != .none { hold = .none }
@@ -237,7 +258,7 @@ final class LampState: ObservableObject {
             guard generation == version else { reconcilePower(); return }
             // ps can return long after the observed process has exited. Count
             // grace from scan start and discard expired rows and their CPU baseline.
-            let current = WatchPolicy.acceptsSample(started: start, at: now)
+            let current = policy.acceptsSignal(started: start, at: now)
             scanner = current ? updatedScanner : ProcessScanner()
             let liveMatches = current ? matches : []
             if agents != liveMatches { agents = liveMatches }
@@ -288,7 +309,7 @@ final class LampState: ObservableObject {
         if waiting != pending { waiting = pending }
         if active, sessionBegan == nil { sessionBegan = date }
         if !active { recordEnd(at: date) }
-        let status = MenuStatus(hold: hold, error: error, end: end, waiting: waiting, limited: limited, mode: mode, agents: agents)
+        let status = MenuStatus(hold: hold, error: error, end: end, waiting: waiting, limited: limited, mode: mode, grace: agentGrace, agents: agents)
         if status != lastStatus {
             lastStatus = status
             appearanceChanged?()
@@ -318,7 +339,8 @@ final class LampState: ObservableObject {
             }
             return tr("Until you end the session", "手动结束后熄灯")
         case .agents: return agents.joined(separator: " · ")
-        case .grace: return tr("90-second handoff between jobs", "为下一项任务保留 90 秒")
+        case .grace: return tr("Holding for " + agentGrace.durationLabel + " after the last signal",
+                               "最后一次信号后继续守候 " + agentGrace.durationLabel)
         case .none:
             if waiting { return tr("Starts after 5 minutes without input", "连续 5 分钟无输入后开始") }
             if limited { return tr("Agent watch paused for power or heat", "电量或温度保护已暂停自动守候") }

@@ -2,6 +2,13 @@ import Foundation
 
 enum WatchMode: String, CaseIterable { case off, activity, presence }
 enum Hold: String, Equatable { case none, manual, agents, grace }
+enum AgentGrace: Int, CaseIterable {
+    case short = 30, standard = 90, threeMinutes = 180, fiveMinutes = 300
+
+    static let preference = "agentGraceSeconds"
+    var seconds: TimeInterval { TimeInterval(rawValue) }
+}
+
 enum SessionLength: Int { case short = 25, hour = 60, unlimited = 0, custom = -1 }
 
 struct ProcessRow: Equatable {
@@ -98,12 +105,25 @@ struct WatchPolicy {
     var manualUntil: Date?
     var pendingMinutes: Int?
     private(set) var lastSignal: Date?
-    static let grace: TimeInterval = 90
+    private(set) var grace: AgentGrace
+    private static let maximumSampleAge: TimeInterval = 90
     static let idleThreshold: TimeInterval = 300
+
+    init(grace: AgentGrace = .standard) { self.grace = grace }
 
     static func acceptsSample(started: Date, at now: Date) -> Bool {
         let age = now.timeIntervalSince(started)
-        return age >= 0 && age < grace
+        return age >= 0 && age < maximumSampleAge
+    }
+
+    func acceptsSignal(started: Date, at now: Date) -> Bool {
+        Self.acceptsSample(started: started, at: now) && now.timeIntervalSince(started) < grace.seconds
+    }
+
+    mutating func changeGrace(to value: AgentGrace, at now: Date) {
+        // Extending an interval must not revive a session that expired before the change.
+        if let previous = lastSignal, now.timeIntervalSince(previous) >= grace.seconds { lastSignal = nil }
+        grace = value
     }
 
     /// Earliest relevant event; an idle or indefinite manual session has no timer.
@@ -115,7 +135,7 @@ struct WatchPolicy {
         if let end = manualUntil, end != .distantFuture { consider(end) }
         if pendingMinutes != nil { consider(now.addingTimeInterval(max(0, Self.idleThreshold - idle))) }
         if let lastSignal {
-            let end = lastSignal.addingTimeInterval(Self.grace)
+            let end = lastSignal.addingTimeInterval(grace.seconds)
             if end > now { consider(end) }
         }
         if retryAssertion { consider(now.addingTimeInterval(3)) }
@@ -151,12 +171,12 @@ struct WatchPolicy {
         }
         if let end = manualUntil, end <= now { manualUntil = nil }
         if mode == .off || protected { lastSignal = nil }
-        else if let signalAt, Self.acceptsSample(started: signalAt, at: now) { lastSignal = signalAt }
+        else if let signalAt, acceptsSignal(started: signalAt, at: now) { lastSignal = signalAt }
         else if let previous = lastSignal, previous > now {
-            // A backwards wall clock adjustment must not extend grace beyond 90 s.
+            // A backwards wall clock adjustment must not extend grace beyond the configured interval.
             lastSignal = now
         }
-        else if let previous = lastSignal, now.timeIntervalSince(previous) >= Self.grace { lastSignal = nil }
+        else if let previous = lastSignal, now.timeIntervalSince(previous) >= grace.seconds { lastSignal = nil }
         if manualUntil != nil { return .manual }
         guard lastSignal != nil else { return .none }
         return signalAt == lastSignal ? .agents : .grace

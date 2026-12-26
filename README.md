@@ -9,7 +9,7 @@ Wickwatch is a small desktop lantern that keeps your Mac awake during a build, a
 ## Install
 
 1. Download the ZIP and its matching `.sha256` file from the same release. Choose `arm64` for Apple silicon or `x86_64` for an Intel Mac. The app requires macOS 14 or later.
-2. In the download directory, check the archive. For example, use `shasum -a 256 -c Wickwatch-0.3.1-macOS-arm64.zip.sha256` for the Apple silicon build.
+2. In the download directory, check the archive. For example, use `shasum -a 256 -c Wickwatch-0.3.2-macOS-arm64.zip.sha256` for the Apple silicon build.
 3. Unzip, move **Wickwatch.app** to Applications and open it. The lantern and menu bar icon appear. Manual sessions and agent detection start off on first launch.
 
 Release builds use an ad-hoc signature and do not have Apple notarization. macOS may ask you to authorize opening the downloaded app. [Apple’s guidance for downloaded apps](https://support.apple.com/en-us/102445)
@@ -19,7 +19,7 @@ Release builds use an ad-hoc signature and do not have Apple notarization. macOS
 | When | Controls | What happens |
 | --- | --- | --- |
 | Stepping away from a build | **Session** → 25 min, 60 min, Custom (1–720 min), or Unlimited | Start immediately or after five minutes without keyboard or mouse input. Optionally keep the display on. Extend a running timed session by 15 minutes. |
-| Waiting for a coding agent | **Agents** → CPU activity or Presence | Wickwatch follows the named agent and, in activity mode, its workers. It holds the Mac awake for 90 seconds after the last signal. |
+| Waiting for a coding agent | **Agents** → CPU activity or Presence | Wickwatch follows the named agent and, in activity mode, its workers. Choose how long it stays awake after the last signal: 30 seconds, 90 seconds (default), 3 minutes, or 5 minutes. |
 | Connecting from another device | **Connect** → Open Sharing settings | Enable Screen Sharing in macOS, choose who may connect, then copy a reachable address or show its QR code. |
 | Working in a terminal | `--for`, `--run`, or `--wait-pid` | Create an independent assertion tied to a duration, a command, or an existing process. |
 
