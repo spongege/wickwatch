@@ -18,14 +18,28 @@ jobs:
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check release version
         if: startsWith(github.ref, 'refs/tags/')
         run: test "$GITHUB_REF_NAME" = "v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)"
       - name: Run Swift and CLI tests
         run: make check
-      - name: Package, extract and exercise the signed app
-        run: make archive verify-archive
+      - name: Build and sign the archive
+        run: make archive
+      - name: Extract and exercise the signed app
+        shell: bash
+        run: |
+          set -o pipefail
+          make verify-archive 2>&1 | tee "$RUNNER_TEMP/wickwatch-archive.log" || {
+            echo '### Archive verification output' >> "$GITHUB_STEP_SUMMARY"
+            echo '```text' >> "$GITHUB_STEP_SUMMARY"
+            tail -50 "$RUNNER_TEMP/wickwatch-archive.log" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            while IFS= read -r line; do
+              printf '::error title=Archive verification::%s\n' "${line//%/%25}"
+            done < <(tail -12 "$RUNNER_TEMP/wickwatch-archive.log")
+            exit 1
+          }
       - name: Record closed-panel CPU and memory
         run: python3 Tests/Performance/desktop.py dist/Wickwatch.app --seconds 15 --scenario idle
       - uses: actions/upload-artifact@v4
@@ -44,7 +58,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v4
         with:
           pattern: wickwatch-*
