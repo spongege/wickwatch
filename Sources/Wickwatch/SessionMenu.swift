@@ -7,12 +7,16 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private let model: LampState
     private let displayControl: DisplayController
     private let general: GeneralSettingsModel
+    private let form: PanelInputs
     private let openControls: () -> Void
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let manual = NSMenuItem(title: "", action: #selector(toggleManual), keyEquivalent: "")
     private let durationMenuItem = NSMenuItem(title: tr("Duration", "守候时长"), action: nil, keyEquivalent: "")
     private let durationSubmenu = NSMenu(title: tr("Duration", "守候时长"))
     private var durationItems: [(SessionLength, NSMenuItem)] = []
+    private let watchMenu = NSMenu(title: tr("Watch options", "守候选项"))
+    private let pause = NSMenuItem(title: "", action: #selector(toggleAutomaticPause), keyEquivalent: "")
+    private var sceneItems: [(SessionScene, NSMenuItem)] = []
     private let extend15 = NSMenuItem(title: tr("Extend by 15 minutes", "延长 15 分钟"), action: #selector(extendQuarterHour), keyEquivalent: "")
     private let extend30 = NSMenuItem(title: tr("Extend by 30 minutes", "延长 30 分钟"), action: #selector(extendHalfHour), keyEquivalent: "")
     private let privacyDisplay = NSMenuItem(title: "", action: #selector(togglePrivacyDisplay), keyEquivalent: "")
@@ -30,10 +34,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private var drawnActiveState: Bool?
 
     init(model: LampState, displayControl: DisplayController? = nil,
-         general: GeneralSettingsModel? = nil, openControls: @escaping () -> Void) {
+         general: GeneralSettingsModel? = nil, form: PanelInputs? = nil, openControls: @escaping () -> Void) {
         self.model = model
         self.displayControl = displayControl ?? DisplayController(prefs: model.prefs)
         self.general = general ?? GeneralSettingsModel(prefs: model.prefs)
+        self.form = form ?? PanelInputs(prefs: model.prefs)
         self.openControls = openControls
         super.init()
         menu.delegate = self
@@ -55,6 +60,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         }
         durationMenuItem.submenu = durationSubmenu
         menu.addItem(durationMenuItem)
+        menu.addItem(withTitle: SessionDestination.deadline.title, action: #selector(chooseDeadline), keyEquivalent: "").target = self
 
         for item in [extend15, extend30] {
             item.target = self
@@ -70,6 +76,18 @@ final class SessionMenu: NSObject, NSMenuDelegate {
             item.target = self
             menu.addItem(item)
         }
+        watchMenu.autoenablesItems = false
+        for scene in SessionScene.allCases {
+            let item = watchMenu.addItem(withTitle: scene.title, action: #selector(startScene(_:)), keyEquivalent: "")
+            item.target = self
+            sceneItems.append((scene, item))
+        }
+        watchMenu.addItem(.separator())
+        pause.target = self
+        watchMenu.addItem(pause)
+        watchMenu.addItem(withTitle: SessionDestination.followApp.title, action: #selector(chooseApp), keyEquivalent: "").target = self
+        watchMenu.addItem(withTitle: SessionDestination.reasons.title, action: #selector(showReasons), keyEquivalent: "").target = self
+        menu.addItem(withTitle: watchMenu.title, action: nil, keyEquivalent: "").submenu = watchMenu
         menu.addItem(.separator())
         themeMenu.autoenablesItems = false
         for theme in WickwatchTheme.allCases {
@@ -123,16 +141,20 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         if !model.error.isEmpty {
             title = model.headline
         } else if model.hold == .manual, let end = model.end {
+            let session = model.scene?.statusTitle ?? tr("Manual session", "手动守候")
             if end == .distantFuture {
-                title = tr("Manual session · Unlimited", "手动守候 · 不限时")
+                title = session + tr(" · Unlimited", " · 不限时")
             } else {
                 let clock = Self.countdown(end.timeIntervalSince(now))
-                title = tr("Manual session · " + clock + " left", "手动守候 · 剩余 " + clock)
+                title = session + tr(" · " + clock + " left", " · 剩余 " + clock)
             }
         } else if model.waiting {
             title = tr("Manual session · Waiting for idle", "手动守候 · 等待空闲")
         } else {
             title = model.hold == .none && model.limited ? model.detail : model.headline
+        }
+        if model.scene != nil, model.active {
+            title += " · " + model.sceneEffects
         }
         if displayControl.hasDisconnectedDisplays {
             title += tr(" · Screen off", " · 物理屏已断开")
@@ -166,8 +188,17 @@ final class SessionMenu: NSObject, NSMenuDelegate {
             } else if !item.isEnabled {
                 item.isEnabled = true
             }
-            setChecked(item, model.sessionLength == preset)
+            setChecked(item, model.marksDurationPreset(preset))
         }
+        for (scene, item) in sceneItems { setChecked(item, model.scene == scene) }
+        let pauseTitle: String
+        if let deadline = model.automaticPausedUntil {
+            pauseTitle = tr("Resume now · Paused until ", "立即恢复 · 自动守候暂停至 ")
+                + sessionDateLabel(deadline, locale: general.launchLanguage.locale)
+        } else {
+            pauseTitle = tr("Pause auto watch for 1 hour", "暂停自动守候 1 小时")
+        }
+        if pause.title != pauseTitle { pause.title = pauseTitle }
 
         let canExtend = model.canExtend
         if extend15.isEnabled != canExtend { extend15.isEnabled = canExtend }
@@ -183,6 +214,12 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         setChecked(privacyDisplay, disconnected)
 
         setChecked(agents, model.mode != .off)
+        let displayTitle = model.scene == nil ? tr("Keep display on", "保持屏幕常亮")
+            : tr("Keep display on by default", "平时保持屏幕常亮")
+        let lanternTitle = model.scene == nil ? tr("Desktop lantern", "桌面提灯")
+            : tr("Lantern by default", "平时显示提灯")
+        if display.title != displayTitle { display.title = displayTitle }
+        if companion.title != lanternTitle { companion.title = lanternTitle }
         setChecked(display, model.keepDisplay)
         setChecked(companion, model.companion)
         scheduleCountdown()
@@ -246,6 +283,22 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func toggleManual() { model.toggleManualSession() }
+    @objc private func chooseDeadline() { show(.deadline) }
+    @objc private func showReasons() { show(.reasons) }
+    @objc private func chooseApp() { show(.followApp) }
+
+    private func show(_ destination: SessionDestination) {
+        form.openSession(destination)
+        openControls()
+    }
+
+    @objc private func startScene(_ sender: NSMenuItem) {
+        guard let (scene, _) = sceneItems.first(where: { $0.1 === sender }) else { return }
+        model.startScene(scene)
+    }
+    @objc private func toggleAutomaticPause() {
+        model.pauseAutomatic(until: model.automaticPausedUntil == nil ? AutomaticPauseLength.oneHour.deadline : nil)
+    }
     @objc private func selectDurationPreset(_ sender: NSMenuItem) {
         guard let preset = SessionLength(rawValue: sender.tag) else { return }
         model.activateOrSwitchDuration(preset)

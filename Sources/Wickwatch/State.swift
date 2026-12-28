@@ -33,6 +33,25 @@ extension SessionLength {
     }
 }
 
+enum SessionScene: CaseIterable {
+    case presentation, background
+
+    var title: String {
+        switch self {
+        case .presentation: return tr("Present for 1 hour", "演示 1 小时")
+        case .background: return tr("Background task for 2 hours", "后台任务 2 小时")
+        }
+    }
+}
+
+/// The timer uses wall time; elapsed scan latency uses monotonic time even when the wall clock changes.
+struct ScanInstant {
+    let date: Date
+    let uptime: TimeInterval
+
+    static var current: Self { Self(date: Date(), uptime: ProcessInfo.processInfo.systemUptime) }
+}
+
 @MainActor
 final class LampState: ObservableObject {
     let prefs: UserDefaults
@@ -42,6 +61,7 @@ final class LampState: ObservableObject {
     private var scanner = ProcessScanner()
     private(set) var clock: Timer?
     private static let scanInterval: TimeInterval = 3
+    private let scanTime: () -> ScanInstant
     private let powerLimited: (Int) -> Bool
     private let presenceScan: @Sendable (Set<String>) throws -> [String]
     private var nextSample: Date?
@@ -65,6 +85,38 @@ final class LampState: ObservableObject {
         let agents: [String]
         let triggerSummary: String
         let showMenuCountdown: Bool
+    }
+
+    @Published private(set) var automaticPausedUntil: Date?
+    @Published private(set) var scene: SessionScene?
+    @Published private(set) var watchReasons: [String] = []
+    @Published private(set) var remindersEnabled: Bool
+    @Published private(set) var reminderMessage = ""
+    private var makeReminderDelivery: (@MainActor () -> any SessionReminderDelivery)?
+    private var reminders: SessionReminders?
+    private var reminderPermissionRequest: Task<Void, Never>?
+    private var reminderAuthorized = false
+
+    var effectiveCompanion: Bool { companion && scene != .presentation }
+    var effectiveKeepDisplay: Bool {
+        switch scene {
+        case .presentation: return true
+        case .background: return false
+        case nil: return keepDisplay
+        }
+    }
+
+    var automaticReasons: [String] {
+        guard automaticPausedUntil == nil, !limited else { return [] }
+        var reasons = triggers.activeReasons
+        if mode != .off, policy.lastSignal != nil {
+            if agents.isEmpty {
+                reasons.append(tr("Agent grace period", "Agent 收尾期"))
+            } else {
+                reasons.append("Agent · " + agents.joined(separator: ", "))
+            }
+        }
+        return reasons
     }
 
     private var generation = 0
@@ -143,15 +195,22 @@ final class LampState: ObservableObject {
     }
 
     private var needsAutomaticWatch: Bool {
-        mode != .off || triggers.isTriggered
+        automaticPausedUntil == nil && (mode != .off || triggers.isTriggered)
     }
 
     init(prefs: UserDefaults = .standard, initialNames: Set<String>? = nil,
          triggers: SmartTriggerMonitor? = nil,
+         scanTime: @escaping () -> ScanInstant = { .current },
          powerLimited: @escaping (Int) -> Bool = { Mac.limitedPower(at: $0) },
          presenceScan: @escaping @Sendable (Set<String>) throws -> [String] = { try Mac.presentAgents(names: $0) }) {
         self.prefs = prefs
+        remindersEnabled = prefs.bool(forKey: "sessionEndReminder")
+        if let until = prefs.object(forKey: "pauseAutomaticUntil") as? Date {
+            if until > Date() { automaticPausedUntil = until }
+            else { prefs.removeObject(forKey: "pauseAutomaticUntil") }
+        }
         self.triggers = triggers ?? SmartTriggerMonitor(prefs: prefs)
+        self.scanTime = scanTime
         self.powerLimited = powerLimited
         self.presenceScan = presenceScan
         let savedGrace = (prefs.object(forKey: AgentGrace.preference) as? Int).flatMap(AgentGrace.init(rawValue:)) ?? .standard
@@ -190,6 +249,64 @@ final class LampState: ObservableObject {
         }
     }
 
+    /// Called only by the desktop app, before launch. No notification center is constructed until opted in.
+    func prepareSessionReminders(using make: @escaping @MainActor () -> any SessionReminderDelivery = { MacSessionReminderDelivery() }) {
+        makeReminderDelivery = make
+        if remindersEnabled { configureReminders(requestPermission: false) }
+    }
+
+    func setRemindersEnabled(_ enabled: Bool) {
+        guard remindersEnabled != enabled else { return }
+        if enabled, makeReminderDelivery == nil {
+            reminderMessage = tr("Open the installed app to enable notifications.", "请在已安装的应用中开启通知。")
+            return
+        }
+        reminderPermissionRequest?.cancel()
+        reminderAuthorized = false
+        remindersEnabled = enabled
+        reminderMessage = ""
+        if enabled {
+            configureReminders(requestPermission: true)
+        } else {
+            prefs.removeObject(forKey: "sessionEndReminder")
+            reminders?.setDeadline(nil)
+            reminders = nil
+        }
+    }
+
+    private func configureReminders(requestPermission: Bool) {
+        guard let makeReminderDelivery else { return }
+        let delivery = makeReminderDelivery()
+        let scheduler = SessionReminders(delivery: delivery, onExtend: { [weak self] deadline in
+            guard let self, self.active, self.canExtend, self.end == deadline else { return }
+            self.extend(by: 15)
+        }, onError: { [weak self] message in self?.reminderMessage = message })
+        reminders = scheduler
+        reminderPermissionRequest = Task { [weak self] in
+            do {
+                let allowed = try await delivery.isAllowed(requestIfNeeded: requestPermission)
+                guard !Task.isCancelled, let self, self.reminders === scheduler else { return }
+                self.reminderAuthorized = allowed
+                self.remindersEnabled = allowed
+                self.prefs.set(allowed, forKey: "sessionEndReminder")
+                if allowed {
+                    scheduler.setDeadline(self.active ? self.end : nil)
+                } else {
+                    self.reminderMessage = tr("Allow Wickwatch notifications in System Settings → Notifications.",
+                                              "请在「系统设置 → 通知」中允许 Wickwatch 通知。")
+                    self.reminders = nil
+                }
+            } catch {
+                guard !Task.isCancelled, let self, self.reminders === scheduler else { return }
+                self.reminderAuthorized = false
+                self.remindersEnabled = false
+                self.prefs.removeObject(forKey: "sessionEndReminder")
+                self.reminderMessage = error.localizedDescription
+                self.reminders = nil
+            }
+        }
+    }
+
     func launch() {
         guard !running else { return }
         running = true
@@ -210,6 +327,14 @@ final class LampState: ObservableObject {
     func stop() {
         running = false
         triggers.stop()
+        reminderPermissionRequest?.cancel()
+        reminderPermissionRequest = nil
+        reminderAuthorized = false
+        reminders?.setDeadline(nil)
+        reminders = nil
+        makeReminderDelivery = nil
+        if scene != nil { scene = nil }
+        if !watchReasons.isEmpty { watchReasons = [] }
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         if let clockObserver { NotificationCenter.default.removeObserver(clockObserver) }
         wakeObserver = nil
@@ -234,7 +359,38 @@ final class LampState: ObservableObject {
         lastStatus = nil
     }
 
+    func start(until deadline: Date) {
+        let now = Date()
+        guard deadline > now else { return }
+        policy.start(until: deadline, now: now)
+        refresh(at: now)
+    }
+
+    func startScene(_ selected: SessionScene) {
+        setScene(selected)
+        policy.start(minutes: selected == .presentation ? 60 : 120, now: Date(), waitForIdle: false)
+        refresh()
+    }
+
+    private func setScene(_ value: SessionScene?) {
+        guard scene != value else { return }
+        let wasVisible = effectiveCompanion
+        scene = value
+        if effectiveCompanion != wasVisible { companionChanged?() }
+    }
+
+    func pauseAutomatic(until date: Date?) {
+        let deadline = date.flatMap { $0 > Date() ? $0 : nil }
+        guard automaticPausedUntil != deadline else { return }
+        automaticPausedUntil = deadline
+        if let deadline { prefs.set(deadline, forKey: "pauseAutomaticUntil") }
+        else { prefs.removeObject(forKey: "pauseAutomaticUntil") }
+        triggers.evaluate(notify: false)
+        resetWatch()
+    }
+
     func start(minutes: Int, delayed: Bool) {
+        setScene(nil)
         policy.start(minutes: minutes, now: Date(), waitForIdle: delayed)
         refresh()
     }
@@ -302,21 +458,27 @@ final class LampState: ObservableObject {
         if !agents.isEmpty { agents = [] }
         if scanFailed { scanFailed = false }
         nextPowerCheck = nil
-        nextSample = running && mode != .off ? Date() : nil
+        nextSample = running && automaticPausedUntil == nil && mode != .off ? scanTime().date : nil
         reconcilePower()
     }
 
     private func reconcilePower() {
+        if let deadline = automaticPausedUntil, deadline <= Date() {
+            automaticPausedUntil = nil
+            prefs.removeObject(forKey: "pauseAutomaticUntil")
+            triggers.evaluate(notify: false)
+        }
         guard running, needsAutomaticWatch else {
             nextPowerCheck = nil
             if limited { limited = false }
             refresh()
             return
         }
-        let now = Date()
+        let instant = scanTime()
+        let now = instant.date
         updatePower(at: now)
-        if mode != .off, sampleTask == nil, !limited, (nextSample ?? now) <= now { beginSample(at: now) }
-        refresh()
+        if mode != .off, sampleTask == nil, !limited, (nextSample ?? now) <= now { beginSample(at: instant) }
+        refresh(at: now)
     }
 
     private func updatePower(at now: Date, force: Bool = false) {
@@ -338,13 +500,13 @@ final class LampState: ObservableObject {
         nextSample = (paused || mode == .off) ? nil : now
     }
 
-    private func beginSample(at start: Date) {
+    private func beginSample(at instant: ScanInstant) {
+        let start = instant.date
         let version = generation
         let watched = names
         let selectedMode = mode
         let previous = scanner
         let presenceScan = self.presenceScan
-        let startUptime = ProcessInfo.processInfo.systemUptime
         nextSample = start.addingTimeInterval(Self.scanInterval)
         // Transfer the last snapshot to a utility task. Only the compact result
         // is published on the main actor. At most one ps process is in flight.
@@ -364,8 +526,9 @@ final class LampState: ObservableObject {
             guard let self else { return }
             sampleTask = nil
             guard running else { return }
-            let now = Date()
-            let slow = ProcessInfo.processInfo.systemUptime - startUptime >= Self.scanInterval
+            let completion = scanTime()
+            let now = completion.date
+            let slow = completion.uptime - instant.uptime >= Self.scanInterval
             // The worker can finish while a due timer is still queued. Validate
             // power again before accepting a slow scan or an overdue cached read.
             if generation == version { updatePower(at: now, force: slow) }
@@ -417,12 +580,13 @@ final class LampState: ObservableObject {
         let desired = policy.tick(
             now: date,
             idle: idle,
-            mode: mode,
+            mode: automaticPausedUntil == nil ? mode : .off,
             signalAt: signalAt,
-            protected: limited,
+            protected: limited || automaticPausedUntil != nil,
             triggerActive: triggers.isTriggered
         )
-        let ok = lease.apply(awake: desired != .none, display: keepDisplay)
+        if policy.manualUntil == nil { setScene(nil) }
+        let ok = lease.apply(awake: desired != .none, display: effectiveKeepDisplay)
         let report = ok ? "" : tr("macOS declined the power assertion.", "macOS 未能建立唤醒请求。")
         if error != report { error = report }
         let next: Hold = desired == .grace && signaled ? .agents : desired
@@ -430,6 +594,18 @@ final class LampState: ObservableObject {
         if end != policy.manualUntil { end = policy.manualUntil }
         if manualStarted != policy.manualStarted { manualStarted = policy.manualStarted }
         let pending = policy.pendingMinutes != nil
+        var reasons = automaticReasons
+        if desired == .manual {
+            let manualReason: String
+            if let scene {
+                manualReason = scene == .presentation ? tr("Presentation", "演示守候") : tr("Background task", "后台任务守候")
+            } else {
+                manualReason = tr("Manual session", "手动守候")
+            }
+            reasons.insert(manualReason, at: 0)
+        }
+        if watchReasons != reasons { watchReasons = reasons }
+        if reminderAuthorized { reminders?.setDeadline(active ? end : nil) }
         if waiting != pending { waiting = pending }
         if active, sessionBegan == nil { sessionBegan = date }
         if !active {
@@ -445,13 +621,13 @@ final class LampState: ObservableObject {
             lastStatus = status
             appearanceChanged?()
         }
-        var nextWatch = mode != .off && sampleTask == nil && !limited ? nextSample : nil
+        var nextWatch = automaticPausedUntil == nil && mode != .off && sampleTask == nil && !limited ? nextSample : nil
         if let powerCheck = nextPowerCheck, needsAutomaticWatch,
            nextWatch.map({ powerCheck < $0 }) ?? true {
             nextWatch = powerCheck
         }
-        let deadline = policy.nextWake(at: date, idle: idle, nextSample: nextWatch, retryAssertion: !ok)
-        schedule(deadline)
+        if let resume = automaticPausedUntil, nextWatch.map({ resume < $0 }) ?? true { nextWatch = resume }
+        schedule(policy.nextWake(at: date, idle: idle, nextSample: nextWatch, retryAssertion: !ok))
     }
 
     var headline: String {

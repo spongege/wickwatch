@@ -67,6 +67,22 @@ struct PanelPalette {
             cardRadius = 4
             controlRadius = 4
             titleDesign = .default
+        case .titan:
+            paper = dark ? ink(0x1B2523) : ink(0xE5E7DE)
+            card = dark ? ink(0x25312C) : ink(0xF7F6ED)
+            chrome = dark ? ink(0x202C27) : ink(0xDAE0D1)
+            border = dark ? ink(0x617064) : ink(0xA0AC97)
+            accent = dark ? ink(0xB5CC9D) : ink(0x35553F)
+            selection = dark ? ink(0x34483B) : ink(0xD7E2CD)
+            motif = dark ? ink(0xD2B878) : ink(0x826836)
+            positive = dark ? ink(0xADD3B5) : ink(0x356342)
+            caution = dark ? ink(0xF1CA87) : ink(0x79501C)
+            privacy = dark ? ink(0xABCDEA) : ink(0x365976)
+            headerStart = ink(0x172620)
+            headerEnd = ink(0x385446)
+            cardRadius = 7
+            controlRadius = 5
+            titleDesign = .serif
         }
     }
 }
@@ -82,7 +98,7 @@ extension EnvironmentValues {
     }
 }
 
-// Vector art is drawn only in visible headers and theme thumbnails. The two designs share
+// Vector art is drawn only in visible headers and theme thumbnails. The designs share
 // the same coordinate space so compact previews can reuse them without image resources.
 struct HeaderIllustration: View {
     let theme: WickwatchTheme
@@ -97,12 +113,50 @@ struct HeaderIllustration: View {
             switch theme {
             case .onePiece: seaChart(in: drawing)
             case .naruto: ridgePrint(in: drawing)
+            case .titan: ramparts(in: drawing)
             case .classic: break
             }
         }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    // Three concentric defensive walls above a crenellated limestone parapet.
+    private func ramparts(in context: GraphicsContext) {
+        let limestone = ink(0xD2D4B7)
+        let brass = ink(0xB7A275)
+        for (index, radius) in [119, 94, 68].enumerated() {
+            let r = CGFloat(radius)
+            let rect = CGRect(x: 162 - r, y: 107 - r, width: r * 2, height: r * 2)
+            let wall = Path(ellipseIn: rect)
+            context.stroke(wall, with: .color(limestone.opacity(0.20)), lineWidth: 4)
+            context.stroke(Path(ellipseIn: rect.insetBy(dx: 2, dy: 2)),
+                           with: .color(brass.opacity(0.65)), lineWidth: 0.7)
+            var bastions = Path()
+            for spoke in 0..<12 {
+                let angle = (.pi * Double(spoke) / 6) + Double(index) * 0.12
+                let dx = CGFloat(cos(angle)), dy = CGFloat(sin(angle))
+                let x = 162 + r * dx, y = 107 + r * dy
+                bastions.move(to: CGPoint(x: x - dy * 3, y: y + dx * 3))
+                bastions.addLine(to: CGPoint(x: x + dx * 4, y: y + dy * 4))
+                bastions.addLine(to: CGPoint(x: x + dy * 3, y: y - dx * 3))
+            }
+            context.stroke(bastions, with: .color(limestone.opacity(0.65)), lineWidth: 0.8)
+        }
+        var parapet = Path()
+        parapet.move(to: CGPoint(x: 32, y: 102))
+        for x in stride(from: 32, through: 208, by: 16) {
+            let y = CGFloat(98 - (x - 32) / 9)
+            parapet.addLine(to: CGPoint(x: CGFloat(x), y: y - 4))
+            parapet.addLine(to: CGPoint(x: CGFloat(x + 7), y: y - 5))
+            parapet.addLine(to: CGPoint(x: CGFloat(x + 7), y: y - 1))
+            parapet.addLine(to: CGPoint(x: CGFloat(x + 16), y: y - 2))
+        }
+        parapet.addLine(to: CGPoint(x: 224, y: 104))
+        parapet.closeSubpath()
+        context.fill(parapet, with: .color(ink(0x172A22).opacity(0.85)))
+        context.stroke(parapet, with: .color(limestone.opacity(0.48)), lineWidth: 0.7)
     }
 
     private func seaChart(in context: GraphicsContext) {
@@ -178,7 +232,7 @@ struct ThemeChooser: View {
             Text(tr("Interface theme", "界面主题"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 7) {
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 7) {
                 ForEach(WickwatchTheme.allCases, id: \.self) { theme in
                     let selected = selection == theme
                     let palette = PanelPalette(theme: theme, scheme: scheme)
@@ -239,6 +293,12 @@ struct CardCornerMark: Shape {
                 path.move(to: CGPoint(x: x - 4, y: rect.minY + 4))
                 path.addLine(to: CGPoint(x: x, y: rect.minY))
             }
+        case .titan:
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX, y: rect.maxY - 1))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.move(to: CGPoint(x: rect.midX - 2, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX + 2, y: rect.minY))
         case .classic: break
         }
         return path

@@ -159,6 +159,13 @@ struct WatchPolicy {
         manualUntil = waitForIdle ? nil : Self.end(minutes, now)
     }
 
+    mutating func start(until deadline: Date, now: Date) {
+        guard deadline > now else { return }
+        pendingMinutes = nil
+        manualStarted = now
+        manualUntil = deadline
+    }
+
     /// Seamlessly change the active or pending manual session duration without dropping the hold.
     mutating func rescheduleManual(minutes: Int, now: Date) {
         if pendingMinutes != nil {

@@ -9,7 +9,9 @@ struct GlobalShortcutsTests {
         let prefs = try #require(UserDefaults(suiteName: suite))
         defer { prefs.removePersistentDomain(forName: suite) }
         #expect(GlobalShortcut.saved(for: .manual, in: prefs)?.title == "⌃⌥⌘K")
-        #expect(GlobalShortcut.saved(for: .displayPrivacy, in: prefs)?.title == "⌃⌥⌘D")
+        #expect(GlobalShortcut.saved(for: .displayPrivacy, in: prefs) == nil)
+        prefs.set(GlobalShortcut(.optionCommand, "G")?.preferenceValue, forKey: GlobalShortcutAction.displayPrivacy.preference)
+        #expect(GlobalShortcut.saved(for: .displayPrivacy, in: prefs)?.title == "⌥⌘G")
         #expect(GlobalShortcut.saved(for: .agents, in: prefs) == nil)
         #expect(GlobalShortcut.saved(for: .controls, in: prefs) == nil)
         let shortcuts = GlobalShortcuts(prefs: prefs) { _ in }

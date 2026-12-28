@@ -84,8 +84,7 @@ struct GlobalShortcut: Hashable {
         guard let value = prefs.object(forKey: action.preference) else {
             switch action {
             case .manual: return Self(.controlOptionCommand, "K")
-            case .displayPrivacy: return Self(.controlOptionCommand, "D")
-            case .agents, .controls: return nil
+            case .displayPrivacy, .agents, .controls: return nil
             }
         }
         guard let string = value as? String else { return nil }

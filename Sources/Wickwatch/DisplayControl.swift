@@ -455,6 +455,12 @@ final class DisplayController: ObservableObject {
     let prefs: UserDefaults
     private let backend: DisplayBackend
     private let lockNotificationCenter: NotificationCenter
+    private let confirmDisconnect: ConfirmDisconnect
+    private var disconnectTask: Task<Bool, Never>?
+    private var requestID: UUID?
+    private var expectedPhysicalIDs: Set<CGDirectDisplayID>?
+    private var screenLocked = false
+    private var sleepObserver: NSObjectProtocol?
     private let virtualReadyAttempts: Int
     private let virtualPollMillis: Int
     private var virtualDisplay: VirtualDisplaySession?
@@ -470,6 +476,8 @@ final class DisplayController: ObservableObject {
     @Published private(set) var displays = [DisplayInfo]()
     @Published private(set) var privacyActive = false
     @Published private(set) var standaloneVirtualActive = false
+    @Published private(set) var disconnectSeconds: Int?
+    var onCountdownChanged: ((Int?) -> Void)?
     @Published private(set) var isTransitioning = false
     @Published private(set) var statusMessage = ""
     @Published private(set) var errorMessage = ""
@@ -503,9 +511,13 @@ final class DisplayController: ObservableObject {
 
     init(prefs: UserDefaults = .standard, backend: DisplayBackend = MacDisplayBackend.shared,
          lockNotificationCenter: NotificationCenter = DistributedNotificationCenter.default(),
-         virtualReadyAttempts: Int = 50, virtualPollMillis: Int = 40) {
+         virtualReadyAttempts: Int = 50, virtualPollMillis: Int = 40,
+         confirmDisconnect: @escaping ConfirmDisconnect = { theme, target, tick, cancel in
+             await DisconnectConfirmation.show(theme: theme, target: target, tick: tick, cancel: cancel)
+         }) {
         self.prefs = prefs
         self.backend = backend
+        self.confirmDisconnect = confirmDisconnect
         self.lockNotificationCenter = lockNotificationCenter
         self.virtualReadyAttempts = max(1, virtualReadyAttempts)
         self.virtualPollMillis = max(0, virtualPollMillis)
@@ -522,12 +534,20 @@ final class DisplayController: ObservableObject {
         if !disconnectedIDs.isEmpty {
             _ = restoreAllPhysicalDisplays(silent: true)
         }
+        if sleepObserver == nil {
+            sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.cancelPendingDisconnect() }
+            }
+        }
         if wakeObserver == nil {
             wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    self.cancelPendingDisconnect()
                     if self.restoreOnWake && !self.disconnectedIDs.isEmpty {
                         _ = self.restoreAllPhysicalDisplays()
                     } else {
@@ -543,26 +563,27 @@ final class DisplayController: ObservableObject {
                 MainActor.assumeIsolated { self?.refreshDisplays() }
             }
         }
-        // Pressing the MacBook Touch ID / power key posts com.apple.screenIsLocked immediately;
-        // unlocking with Touch ID posts com.apple.screenIsUnlocked as a second safety net.
+        // Observe loginwindow. The system Lock Screen command works on keyboards with or without Touch ID.
         if lockObserver == nil {
             lockObserver = lockNotificationCenter.addObserver(
                 forName: Notification.Name("com.apple.screenIsLocked"), object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.handleScreenLockEvent() }
+                MainActor.assumeIsolated { self?.handleScreenLockEvent(locked: true) }
             }
         }
         if unlockObserver == nil {
             unlockObserver = lockNotificationCenter.addObserver(
                 forName: Notification.Name("com.apple.screenIsUnlocked"), object: nil, queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.handleScreenLockEvent() }
+                MainActor.assumeIsolated { self?.handleScreenLockEvent(locked: false) }
             }
         }
         refreshDisplays()
     }
 
     func stop() {
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        sleepObserver = nil
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         if let screenObserver { NotificationCenter.default.removeObserver(screenObserver) }
         if let lockObserver { lockNotificationCenter.removeObserver(lockObserver) }
@@ -574,26 +595,27 @@ final class DisplayController: ObservableObject {
         restoreAllSync()
     }
 
-    func handleScreenLockEvent() {
+    func handleScreenLockEvent(locked: Bool) {
+        screenLocked = locked
+        cancelPendingDisconnect()
         guard restoreOnLock, !disconnectedIDs.isEmpty else { return }
-        _ = restoreAllPhysicalDisplays()
-        statusMessage = tr("Physical display restored on Touch ID / screen lock.", "检测到按指纹键 / 锁屏，已自动恢复物理显示器。")
+        if restoreAllPhysicalDisplays() {
+            statusMessage = tr("Physical display restored by macOS screen lock.", "物理屏已随系统锁屏恢复。")
+        }
     }
 
     /// Synchronous cleanup safe for applicationWillTerminate.
     func restoreAllSync() {
-        if !disconnectedIDs.isEmpty {
-            let ids = Array(disconnectedIDs)
-            for id in ids {
-                _ = backend.setDisplayEnabled(id, enabled: true)
-                if let saved = savedBrightness[id] {
-                    _ = backend.setBrightness(id, value: saved)
-                }
+        cancelPendingDisconnect()
+        for id in Array(disconnectedIDs) where backend.setDisplayEnabled(id, enabled: true) {
+            disconnectedIDs.remove(id)
+            if let saved = savedBrightness.removeValue(forKey: id) {
+                _ = backend.setBrightness(id, value: saved)
             }
-            disconnectedIDs.removeAll()
-            savedBrightness.removeAll()
-            persistRecoveryState()
         }
+        persistRecoveryState()
+        // Keep the recovery record and virtual fallback if a physical reconnection failed.
+        guard disconnectedIDs.isEmpty else { return }
         virtualDisplay?.invalidate()
         virtualDisplay = nil
         virtualDisplayForPrivacy = false
@@ -602,7 +624,9 @@ final class DisplayController: ObservableObject {
     }
 
     func handleSessionEnded() {
-        guard restoreOnSessionEnd, !disconnectedIDs.isEmpty else { return }
+        guard restoreOnSessionEnd else { return }
+        cancelPendingDisconnect()
+        guard !disconnectedIDs.isEmpty else { return }
         _ = restoreAllPhysicalDisplays()
         statusMessage = tr("Physical display restored after session ended.", "守候结束，已自动恢复物理显示器。")
     }
@@ -632,32 +656,108 @@ final class DisplayController: ObservableObject {
             let rRank = rhs.isVirtual ? 2 : (rhs.isBuiltin ? 0 : 1)
             return (lRank, lhs.id) < (rRank, rhs.id)
         }
-        displays = list
+        if displays != list { displays = list }
+        if let expectedPhysicalIDs, expectedPhysicalIDs != Set(list.filter { $0.isActive && !$0.isVirtual }.map(\.id)) {
+            cancelPendingDisconnect()
+        }
         let nextPrivacy = !disconnectedIDs.isEmpty && virtualDisplay != nil && virtualDisplayForPrivacy
         if privacyActive != nextPrivacy { privacyActive = nextPrivacy }
     }
 
     func togglePrivacyBlackout() {
-        guard !isTransitioning else { return }
-        if privacyActive || !disconnectedIDs.isEmpty {
+        if requestID != nil {
+            cancelPendingDisconnect()
+        } else if hasDisconnectedDisplays {
             _ = restoreAllPhysicalDisplays()
         } else {
-            Task { @MainActor in
-                _ = await enablePrivacyBlackout()
-            }
+            _ = beginDisconnect(only: nil)
         }
     }
 
-    /// Creates a HiDPI virtual display (if needed), asynchronously yields the main RunLoop while
-    /// WindowServer brings it online, then soft-disconnects all physical displays.
-    @discardableResult
-    func enablePrivacyBlackout() async -> Bool {
-        guard !isTransitioning else { return false }
-        isTransitioning = true
-        defer { isTransitioning = false }
+    func cancelPendingDisconnect() {
+        guard requestID != nil else { return }
+        requestID = nil
+        expectedPhysicalIDs = nil
+        disconnectTask?.cancel()
+        disconnectTask = nil
+        statusMessage = tr("Display disconnection cancelled.", "已取消断开物理屏。")
+        setCountdown(nil)
+    }
 
+    private func setCountdown(_ seconds: Int?) {
+        guard disconnectSeconds != seconds else { return }
+        disconnectSeconds = seconds
+        onCountdownChanged?(seconds)
+    }
+
+    /// A nil target transfers every active physical display to the privacy screen.
+    private func beginDisconnect(only id: CGDirectDisplayID?) -> Task<Bool, Never>? {
+        guard !screenLocked, requestID == nil, !isTransitioning else { return nil }
         errorMessage = ""
         statusMessage = ""
+        refreshDisplays()
+        let physical = displays.filter { $0.isActive && !$0.isVirtual }
+        guard supportsPhysicalDisconnect, !physical.isEmpty else {
+            errorMessage = tr("No physical display can be disconnected.", "没有可断开的物理显示器。")
+            return nil
+        }
+        let label: String
+        if let id {
+            guard let target = physical.first(where: { $0.id == id }),
+                  displays.contains(where: { $0.id != id && $0.isActive }) else {
+                errorMessage = tr("Use Privacy Blackout for the only active display.", "仅有一块活跃屏幕时，请使用虚拟隐私屏。")
+                return nil
+            }
+            label = target.name
+        } else {
+            guard supportsVirtualDisplay, !hasDisconnectedDisplays else { return nil }
+            label = physical.map(\.name).joined(separator: " · ")
+        }
+        let token = UUID()
+        requestID = token
+        expectedPhysicalIDs = Set(physical.map(\.id))
+        let task = Task { @MainActor [weak self] () -> Bool in
+            guard let self, self.requestID == token else { return false }
+            defer {
+                if self.requestID == token {
+                    self.requestID = nil
+                    self.expectedPhysicalIDs = nil
+                    self.disconnectTask = nil
+                    self.setCountdown(nil)
+                }
+            }
+            let confirmed = await self.confirmDisconnect(WickwatchTheme.load(from: self.prefs), label, { [weak self] seconds in
+                guard let self, self.requestID == token else { return }
+                self.setCountdown(seconds)
+            }, { [weak self] in
+                guard let self, self.requestID == token else { return }
+                self.cancelPendingDisconnect()
+            })
+            self.refreshDisplays()
+            guard self.requestID == token, !Task.isCancelled else { return false }
+            guard confirmed else {
+                self.statusMessage = tr("Display disconnection cancelled.", "已取消断开物理屏。")
+                return false
+            }
+            self.expectedPhysicalIDs = nil
+            self.setCountdown(nil)
+            if let id { return self.applyPhysicalDisplay(id, connected: false) }
+            return await self.applyPrivacyBlackout()
+        }
+        disconnectTask = task
+        return task
+    }
+
+    @discardableResult
+    func enablePrivacyBlackout() async -> Bool {
+        guard let operation = beginDisconnect(only: nil) else { return false }
+        return await operation.value
+    }
+
+    /// Only reached after the confirmation window accepted the request.
+    private func applyPrivacyBlackout() async -> Bool {
+        isTransitioning = true
+        defer { isTransitioning = false }
         guard backend.supportsSoftDisconnect else {
             errorMessage = tr("Physical display disconnection is not available on this macOS build.",
                               "当前 macOS 版本不支持物理屏软断开。")
@@ -698,8 +798,9 @@ final class DisplayController: ObservableObject {
         let virtualID = virtualDisplay!.displayID
         var virtualOnline = false
         for attempt in 0..<virtualReadyAttempts {
+            if Task.isCancelled { break }
             let snap = backend.snapshot()
-            if snap.active.contains(virtualID) || snap.online.contains(virtualID) {
+            if snap.active.contains(virtualID) {
                 virtualOnline = true
                 break
             }
@@ -707,14 +808,21 @@ final class DisplayController: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(virtualPollMillis))
             }
         }
-        guard virtualOnline else {
-            if createdHere {
+        refreshDisplays()
+        let currentTargets = displays.filter { $0.isActive && !$0.isVirtual }.map(\.id)
+        guard !Task.isCancelled, !screenLocked, virtualOnline,
+              displays.contains(where: { $0.id == virtualID && $0.isActive }),
+              Set(physicalTargets) == Set(currentTargets) else {
+            if virtualDisplay?.displayID == virtualID { virtualDisplayForPrivacy = false }
+            if createdHere && virtualDisplay?.displayID == virtualID {
                 virtualDisplay?.invalidate()
                 virtualDisplay = nil
                 virtualDisplayForPrivacy = false
             }
-            errorMessage = tr("Virtual display did not come online in time. Physical displays stayed active.",
-                              "虚拟显示器未能及时就绪，已中止操作以保护物理屏。")
+            if !Task.isCancelled {
+                errorMessage = tr("Display configuration changed or the virtual display was unavailable.",
+                                  "显示配置已改变或虚拟屏尚未就绪，已中止断屏。")
+            }
             refreshDisplays()
             return false
         }
@@ -734,15 +842,11 @@ final class DisplayController: ObservableObject {
             }
         }
 
-        guard disconnectedCount > 0 else {
-            if createdHere && !standaloneVirtualActive {
-                virtualDisplay?.invalidate()
-                virtualDisplay = nil
-                virtualDisplayForPrivacy = false
-            }
-            errorMessage = tr("macOS declined to disconnect the physical display.",
-                              "macOS 拒绝了断开物理显示器的请求。")
-            refreshDisplays()
+        guard disconnectedCount == physicalTargets.count else {
+            let restored = restoreAllPhysicalDisplays(silent: true)
+            errorMessage = restored
+                ? tr("A physical display stayed on. The disconnection was cancelled.", "有物理屏未能断开，已取消本次操作。")
+                : tr("Some physical displays could not be restored. Try Restore physical displays.", "部分物理屏未能恢复，请点「恢复物理显示器」。")
             return false
         }
 
@@ -757,6 +861,7 @@ final class DisplayController: ObservableObject {
 
     @discardableResult
     func restoreAllPhysicalDisplays(silent: Bool = false) -> Bool {
+        cancelPendingDisconnect()
         errorMessage = ""
         let targets = Array(disconnectedIDs)
         var allSucceeded = true
@@ -800,7 +905,16 @@ final class DisplayController: ObservableObject {
 
     /// Soft-disconnect or reconnect one specific physical display when at least one other active display remains.
     @discardableResult
-    func setPhysicalDisplay(_ id: CGDirectDisplayID, connected: Bool) -> Bool {
+    func setPhysicalDisplay(_ id: CGDirectDisplayID, connected: Bool) async -> Bool {
+        if connected {
+            cancelPendingDisconnect()
+            return applyPhysicalDisplay(id, connected: true)
+        }
+        guard let operation = beginDisconnect(only: id) else { return false }
+        return await operation.value
+    }
+
+    private func applyPhysicalDisplay(_ id: CGDirectDisplayID, connected: Bool) -> Bool {
         errorMessage = ""
         statusMessage = ""
         if connected {
@@ -811,7 +925,8 @@ final class DisplayController: ObservableObject {
             disconnectedIDs.remove(id)
             if let prior = savedBrightness.removeValue(forKey: id) {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { [weak self] in
-                    _ = self?.backend.setBrightness(id, value: prior)
+                    guard let self, !self.disconnectedIDs.contains(id) else { return }
+                    _ = self.backend.setBrightness(id, value: prior)
                 }
             }
             persistRecoveryState()
@@ -860,6 +975,8 @@ final class DisplayController: ObservableObject {
 
     @discardableResult
     func setStandaloneVirtualDisplay(_ enabled: Bool) -> Bool {
+        cancelPendingDisconnect()
+        guard !isTransitioning else { return false }
         errorMessage = ""
         statusMessage = ""
         if enabled {

@@ -160,6 +160,9 @@ final class WebRemoteController: ObservableObject {
     private var selectedDisplayID: CGDirectDisplayID?
     private var quality: WebRemoteQuality = .balanced
     private var theme: WickwatchTheme
+    private var topologyUpdate: Task<Void, Never>?
+    private var captureRequest: UInt64 = 0
+    private var captureTask: Task<Void, Never>?
     private var captureRunning = false
 
     @Published private(set) var isRunning = false
@@ -176,6 +179,12 @@ final class WebRemoteController: ObservableObject {
         self.theme = WickwatchTheme.load(from: prefs)
         self.displayControl = displayControl
         self.skipCaptureForTesting = skipCaptureForTesting
+        displayControl?.onCountdownChanged = { [weak self] seconds in
+            guard let self else { return }
+            for client in self.clients.values where client.authenticated {
+                client.sendTextJSON(["type": "disconnectCountdown", "seconds": seconds ?? 0])
+            }
+        }
         refreshPermissions()
     }
 
@@ -286,6 +295,8 @@ final class WebRemoteController: ObservableObject {
     }
 
     func stop() {
+        topologyUpdate?.cancel()
+        topologyUpdate = nil
         listener?.cancel()
         listener = nil
         let activeClients = Array(clients.values)
@@ -295,12 +306,7 @@ final class WebRemoteController: ObservableObject {
         }
         connectedCount = 0
         isRunning = false
-        captureRunning = false
-        let previousCapture = capture
-        capture = nil
-        if let previousCapture {
-            Task { await previousCapture.stop() }
-        }
+        stopCapture()
     }
 
     private func accept(_ connection: NWConnection) {
@@ -334,14 +340,11 @@ final class WebRemoteController: ObservableObject {
         let count = clients.values.filter(\.authenticated).count
         if connectedCount != count { connectedCount = count }
         if count > 0 && !captureRunning && !skipCaptureForTesting {
-            Task { await restartCapture() }
-        } else if count == 0 && captureRunning {
-            captureRunning = false
-            let previousCapture = capture
-            capture = nil
-            if let previousCapture {
-                Task { await previousCapture.stop() }
-            }
+            requestCapture()
+        } else if count == 0 {
+            topologyUpdate?.cancel()
+            topologyUpdate = nil
+            stopCapture()
         }
     }
 
@@ -516,6 +519,10 @@ final class WebRemoteController: ObservableObject {
 
         // Authenticated control commands
         let displayID = selectedDisplayID ?? capture?.activeDisplayID ?? CGMainDisplayID()
+        if displayControl?.disconnectSeconds != nil && (type == "key" || type == "text") {
+            displayControl?.cancelPendingDisconnect()
+            return
+        }
         switch type {
         case "move":
             if let x = obj["x"] as? Double, let y = obj["y"] as? Double {
@@ -565,32 +572,18 @@ final class WebRemoteController: ObservableObject {
         case "selectDisplay":
             if let id = obj["id"] as? Int, id > 0 {
                 selectedDisplayID = CGDirectDisplayID(id)
-                if !skipCaptureForTesting { Task { await restartCapture() } }
+                requestCapture()
                 broadcastState()
             }
         case "quality":
             if let raw = obj["value"] as? String, let next = WebRemoteQuality(rawValue: raw) {
                 quality = next
-                if !skipCaptureForTesting { Task { await restartCapture() } }
+                requestCapture()
             }
         case "togglePrivacy":
-            guard let displayControl else { return }
-            Task { @MainActor in
-                if displayControl.hasDisconnectedDisplays {
-                    _ = displayControl.restoreAllPhysicalDisplays()
-                } else {
-                    _ = await displayControl.enablePrivacyBlackout()
-                }
-                try? await Task.sleep(for: .milliseconds(250))
-                displayControl.refreshDisplays()
-                if let active = displayControl.displays.first(where: \.isActive) {
-                    selectedDisplayID = active.id
-                }
-                if !skipCaptureForTesting { await restartCapture() }
-                broadcastState(message: displayControl.hasDisconnectedDisplays
-                               ? tr("Physical screen off · Virtual display active", "物理屏已断开 · 虚拟屏接管中")
-                               : tr("Physical screen restored", "物理屏已恢复"))
-            }
+            displayControl?.togglePrivacyBlackout()
+        case "cancelDisconnect":
+            displayControl?.cancelPendingDisconnect()
         default:
             break
         }
@@ -608,6 +601,7 @@ final class WebRemoteController: ObservableObject {
             "displays": activeDisplays,
             "selectedDisplay": Int(chosen),
             "privacyActive": displayControl?.hasDisconnectedDisplays ?? false,
+            "disconnectSeconds": displayControl?.disconnectSeconds ?? 0,
         ]
         if let message { dict["message"] = message }
         return dict
@@ -620,20 +614,49 @@ final class WebRemoteController: ObservableObject {
         }
     }
 
-    private func restartCapture() async {
-        guard isRunning, connectedCount > 0, !skipCaptureForTesting else {
-            captureRunning = false
-            let previousCapture = capture
-            capture = nil
-            if let previousCapture { await previousCapture.stop() }
-            return
+    func displayTopologyChanged() {
+        guard connectedCount > 0, let displayControl else { return }
+        topologyUpdate?.cancel()
+        // Immediately reject frames from the old display while WindowServer settles.
+        stopCapture()
+        topologyUpdate = Task { @MainActor [weak self] in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            guard let self, self.connectedCount > 0 else { return }
+            displayControl.refreshDisplays()
+            let active = displayControl.displays.filter(\.isActive)
+            if !active.contains(where: { $0.id == self.selectedDisplayID }) {
+                self.selectedDisplayID = active.first?.id
+            }
+            self.requestCapture()
+            self.broadcastState()
         }
+    }
+
+    private func stopCapture() {
+        captureRequest &+= 1
+        captureTask?.cancel()
+        captureTask = nil
+        captureRunning = false
+        capture?.stop()
+        capture = nil
+    }
+
+    private func requestCapture() {
+        guard isRunning, connectedCount > 0, !skipCaptureForTesting else { return }
         refreshPermissions()
-        guard hasScreenPermission else {
-            captureRunning = false
-            return
-        }
+        guard hasScreenPermission else { stopCapture(); return }
+        captureRequest &+= 1
+        let request = captureRequest
+        captureTask?.cancel()
         captureRunning = true
+        captureTask = Task { @MainActor [weak self] in
+            guard let self, self.captureRequest == request else { return }
+            await self.startCapture(request: request)
+            if self.captureRequest == request { self.captureTask = nil }
+        }
+    }
+
+    private func startCapture(request: UInt64) async {
         let engine = capture ?? ScreenCaptureEngine()
         capture = engine
         let desiredDisplay = selectedDisplayID ?? displayControl?.displays.first(where: \.isActive)?.id
@@ -647,16 +670,17 @@ final class WebRemoteController: ObservableObject {
                 packet.append(UInt8(height & 0xFF))
                 packet.append(jpeg)
                 Task { @MainActor [weak self] in
-                    guard let self else { return }
+                    guard let self, self.captureRequest == request else { return }
                     for client in self.clients.values where client.authenticated {
                         client.sendBinaryFrameIfIdle(packet)
                     }
                 }
             }
+            guard captureRequest == request else { return }
             selectedDisplayID = engine.activeDisplayID
         } catch {
-            captureRunning = false
-            capture = nil
+            guard captureRequest == request else { return }
+            stopCapture()
             for client in clients.values where client.authenticated {
                 client.sendTextJSON(["type": "error",
                                      "message": tr("Screen capture unavailable. Check Screen Recording permission.",

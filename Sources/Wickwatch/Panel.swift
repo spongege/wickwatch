@@ -26,6 +26,9 @@ enum PanelPage: Int, CaseIterable {
         case (.session, .naruto): return "leaf"
         case (.agents, .naruto): return "scope"
         case (.connect, .naruto): return "dot.radiowaves.left.and.right"
+        case (.session, .titan): return "shield.lefthalf.filled"
+        case (.agents, .titan): return "binoculars"
+        case (.connect, .titan): return "antenna.radiowaves.left.and.right"
         default: break
         }
         switch self {
@@ -39,7 +42,16 @@ enum PanelPage: Int, CaseIterable {
 }
 
 @Observable final class PanelInputs {
-    var page: PanelPage = .session
+    var page: PanelPage = .session {
+        didSet { if page != .session { sessionDestination = nil } }
+    }
+    var sessionDestination: SessionDestination?
+
+    func openSession(_ destination: SessionDestination) {
+        page = .session
+        sessionDestination = destination
+    }
+
     var extra: String
     var host: String
     var sharingAddresses = SharingAddresses()
@@ -93,7 +105,7 @@ struct ControlPanel: View {
     var body: some View {
         let palette = PanelPalette(theme: general.theme, scheme: colorScheme)
         VStack(spacing: 0) {
-            PanelStatus(model: model, displayControl: displayControl)
+            PanelStatus(model: model, displayControl: displayControl, form: form)
             HStack(spacing: 3) {
                 ForEach(PanelPage.allCases, id: \.self) { page in
                     let selected = page == form.page
@@ -132,9 +144,9 @@ struct ControlPanel: View {
                 VStack(alignment: .leading, spacing: 10) {
                     switch form.page {
                     case .session:
-                        SessionControls(model: model)
+                        SessionControls(model: model, form: form)
                     case .display:
-                        DisplayControls(displayControl: displayControl, shortcuts: globalShortcuts)
+                        DisplayControls(displayControl: displayControl)
                     case .agents:
                         AgentControls(model: model, form: form)
                         SmartTriggerControls(triggers: model.triggers)
@@ -150,7 +162,7 @@ struct ControlPanel: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(14)
-            }.id(form.page)
+            }.id(form.page).id(form.sessionDestination)
             Divider()
             PanelFooter(model: model, displayControl: displayControl)
                 .background(palette.chrome)
@@ -170,6 +182,8 @@ struct ControlPanel: View {
 private struct PanelStatus: View {
     @ObservedObject var model: LampState
     @ObservedObject var displayControl: DisplayController
+    let form: PanelInputs
+    @Environment(\.locale) private var locale
     @ViewState private var telemetry = SystemTelemetry.current()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -226,8 +240,16 @@ private struct PanelStatus: View {
                             .background(indicatorColor.opacity(0.16), in: Capsule())
                             .foregroundStyle(.white)
                     }
-                    Text(model.headline)
-                        .font(.system(size: 21, weight: .semibold, design: palette.titleDesign))
+                    Button { form.openSession(.reasons) } label: {
+                        HStack(spacing: 6) {
+                            Text(model.active ? (model.scene?.statusTitle ?? model.headline) : model.headline)
+                                .font(.system(size: 21, weight: .semibold, design: palette.titleDesign))
+                            Image(systemName: "info.circle").font(.caption)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .help(SessionDestination.reasons.title)
+                    .accessibilityHint(SessionDestination.reasons.title)
                     HStack(spacing: 5) {
                         if model.active, let end = model.end, end != .distantFuture {
                             TimelineView(.periodic(from: end.addingTimeInterval(-ceil(end.timeIntervalSinceNow / 60) * 60), by: 60)) { tick in
@@ -236,10 +258,14 @@ private struct PanelStatus: View {
                             }
                             Text(verbatim: "·").accessibilityHidden(true)
                         }
-                        Text(model.detail).lineLimit(1).truncationMode(.tail).help(model.detail)
+                        Text(statusDetail).lineLimit(1).truncationMode(.tail).help(statusDetail)
                     }
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.88))
+
+                    if model.scene != nil, model.active {
+                        Text(model.sceneEffects).font(.caption).foregroundStyle(.white.opacity(0.88))
+                    }
 
                     // Compact live hardware telemetry strip (sampled only while panel is visible)
                     HStack(spacing: 8) {
@@ -303,6 +329,16 @@ private struct PanelStatus: View {
             displayControl.refreshDisplays()
         }
     }
+
+    private var statusDetail: String {
+        if model.active, let end = model.end, end != .distantFuture {
+            return tr("Until ", "守候至 ") + sessionDateLabel(end, locale: locale)
+        }
+        if model.hold == .none, !model.waiting, model.error.isEmpty, let until = model.automaticPausedUntil {
+            return tr("Auto watch paused until ", "自动守候暂停至 ") + sessionDateLabel(until, locale: locale)
+        }
+        return model.detail
+    }
 }
 
 private struct AlignedToggleRow: View {
@@ -327,6 +363,7 @@ private struct AlignedToggleRow: View {
 
 private struct SessionControls: View {
     @ObservedObject var model: LampState
+    let form: PanelInputs
     @ViewState private var commandCopied = false
     @ViewState private var showAssertions = false
     @ViewState private var assertions = [PowerAssertionEntry]()
@@ -334,6 +371,14 @@ private struct SessionControls: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        if let destination = form.sessionDestination {
+            SessionOptionsDetail(model: model, form: form, destination: destination)
+        } else {
+            controls
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
         let accent = palette.accent
         PanelCard {
             HStack {
@@ -351,7 +396,7 @@ private struct SessionControls: View {
             // 5-chip interactive duration bar — remains fully interactive while lit!
             HStack(spacing: 5) {
                 ForEach(SessionLength.allCases, id: \.self) { option in
-                    let selected = model.sessionLength == option
+                    let selected = model.marksDurationPreset(option)
                     Button {
                         model.selectDuration(option)
                     } label: {
@@ -408,7 +453,12 @@ private struct SessionControls: View {
             }
 
             Divider()
-            AlignedToggleRow(title: tr("Keep the display on", "保持屏幕常亮"),
+            Button { form.openSession(.deadline) } label: {
+                Label(SessionDestination.deadline.title, systemImage: "clock")
+            }
+            .buttonStyle(.link)
+            AlignedToggleRow(title: model.scene == nil ? tr("Keep the display on", "保持屏幕常亮")
+                             : tr("Keep display on by default", "平时保持屏幕常亮"),
                              systemImage: "display", isOn: $model.keepDisplay)
             AlignedToggleRow(title: tr("Start when idle", "空闲后再开始"),
                              systemImage: "hourglass", isOn: $model.startWhenIdle, disabled: model.manual)
@@ -436,6 +486,18 @@ private struct SessionControls: View {
                     .accessibilityLabel(tr("Extend session by 30 minutes", "守候延长 30 分钟"))
             }
         }.controlSize(.large)
+
+        if model.manual {
+            Button { form.openSession(.reasons) } label: {
+                Label(model.afterManualSummary, systemImage: "info.circle")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .help(SessionDestination.reasons.title)
+        }
+
+        SessionOptionsView(model: model, form: form)
 
         // CLI copy + Today / Last Watch summary
         HStack {
@@ -540,12 +602,7 @@ private struct SessionControls: View {
 
 private struct DisplayControls: View {
     @ObservedObject var displayControl: DisplayController
-    @ObservedObject var shortcuts: GlobalShortcuts
     @Environment(\.panelPalette) private var palette
-
-    private var recoveryShortcutLabel: String {
-        shortcuts.shortcuts[.displayPrivacy]?.title ?? tr("Settings → Global shortcuts", "设置 → 全局快捷键")
-    }
 
     var body: some View {
         let accent = palette.accent
@@ -595,10 +652,13 @@ private struct DisplayControls: View {
                        (!displayControl.supportsPhysicalDisconnect || !displayControl.supportsVirtualDisplay)))
 
             HStack(spacing: 5) {
-                Image(systemName: "touchid")
+                Image(systemName: "lock.display")
                     .font(.caption2).foregroundStyle(.secondary)
-                Text(tr("Restore anytime: Touch ID key, ", "随时恢复：按指纹键、") + recoveryShortcutLabel +
-                     tr(", or quit.", " 或退出应用。"))
+                Text(displayControl.restoreOnLock
+                     ? tr("Lock Screen (⌃⌘Q or Apple menu) reconnects your display at the lock screen. Touch ID keyboards can also use the lock key.",
+                          "按 ⌃⌘Q 或选苹果菜单「锁定屏幕」，物理屏会恢复并停在锁定界面。带触控 ID 的键盘也可按锁屏键。")
+                     : tr("Use Restore physical displays or quit Wickwatch to reconnect.",
+                          "点「恢复物理显示器」或退出 Wickwatch 即可恢复。"))
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -610,7 +670,7 @@ private struct DisplayControls: View {
                 }
             }.pickerStyle(.menu)
 
-            Toggle(tr("Restore on Touch ID / screen lock", "按指纹键 / 锁屏时自动恢复物理屏"),
+            Toggle(tr("Restore physical displays on system lock", "系统锁屏时恢复物理显示器"),
                    isOn: $displayControl.restoreOnLock)
             Toggle(tr("Restore physical display when session ends", "守候结束时自动恢复物理屏"),
                    isOn: $displayControl.restoreOnSessionEnd)
@@ -667,7 +727,7 @@ private struct DisplayControls: View {
                         let canTurnOff = activeTotal > 1 && displayControl.supportsPhysicalDisconnect
                         Toggle("", isOn: Binding(
                             get: { item.isActive && !item.isDisconnectedByApp },
-                            set: { enabled in _ = displayControl.setPhysicalDisplay(item.id, connected: enabled) }
+                            set: { enabled in Task { await displayControl.setPhysicalDisplay(item.id, connected: enabled) } }
                         ))
                         .labelsHidden()
                         .toggleStyle(.switch)
@@ -837,7 +897,8 @@ private struct PanelFooter: View {
 
     var body: some View {
         HStack {
-            Toggle(tr("Desktop lantern", "桌面提灯"), isOn: $model.companion).toggleStyle(.switch).controlSize(.mini)
+            Toggle(model.scene == .presentation ? tr("Lantern by default", "平时显示提灯") : tr("Desktop lantern", "桌面提灯"),
+                   isOn: $model.companion).toggleStyle(.switch).controlSize(.mini)
             Spacer()
             if displayControl.hasDisconnectedDisplays {
                 Button(tr("Restore screen", "恢复物理屏")) {

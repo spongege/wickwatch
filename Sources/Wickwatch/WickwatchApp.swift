@@ -59,6 +59,10 @@ struct WickwatchApp {
         // PID-based suites let the external check clean up even if it interrupts the run.
         let domain = "Wickwatch.check." + (agentCheck ? String(getpid()) : UUID().uuidString)
         let defaults = smoke || agentCheck ? UserDefaults(suiteName: domain)! : .standard
+        if smoke, let language = UserDefaults.standard.string(forKey: InterfaceLanguage.preference) {
+            // AppKit text and the SwiftUI date picker use the same launch language in screenshot runs.
+            defaults.set(language, forKey: InterfaceLanguage.preference)
+        }
         var initialNames: Set<String>?
         if agentCheck {
             guard arguments.count == 3, let mode = WatchMode(rawValue: arguments[1]), mode != .off,

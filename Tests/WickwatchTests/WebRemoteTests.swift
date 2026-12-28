@@ -1,9 +1,87 @@
+import CoreGraphics
 import Darwin
 import Foundation
 import Testing
 @testable import Wickwatch
 
 struct WebRemoteTests {
+    @MainActor private final class Gate {
+        private var continuation: CheckedContinuation<Void, Never>?
+        private(set) var waiting = false
+        private var released = false
+        func wait() async {
+            if released { return }
+            waiting = true
+            await withCheckedContinuation { continuation = $0 }
+        }
+        func release() {
+            released = true
+            continuation?.resume()
+            continuation = nil
+        }
+        func waitForEntry() async throws {
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !waiting, ContinuousClock.now < deadline { await Task.yield() }
+            try #require(waiting)
+        }
+    }
+
+    @MainActor private final class ProbeStream: SwitchableCaptureStream {
+        var startGate: Gate?
+        var starts = 0
+        var stops = 0
+        func startCapture() async throws {
+            starts += 1
+            await startGate?.wait()
+        }
+        func stopCapture() async throws { stops += 1 }
+    }
+
+    @Test @MainActor func supersededCaptureCannotInstallOrStopANewerStream() async throws {
+        let lifecycle = CaptureStreamLifecycle<ProbeStream>()
+        let slowPrepare = Gate()
+        let slowStart = Gate()
+        defer { slowPrepare.release(); slowStart.release() }
+        let first = ProbeStream(), second = ProbeStream(), live = ProbeStream()
+        second.startGate = slowStart
+        var output: ProbeStream?
+        let setOutput: (ProbeStream?, CGDirectDisplayID?) -> Void = { stream, _ in output = stream }
+        let preparing = Task { try await lifecycle.start(prepare: {
+            await slowPrepare.wait()
+            return (first, 1)
+        }, setOutput: setOutput) }
+        try await slowPrepare.waitForEntry()
+        let starting = Task { try await lifecycle.start(prepare: { (second, 2) }, setOutput: setOutput) }
+        try await slowStart.waitForEntry()
+        try await lifecycle.start(prepare: { (live, 3) }, setOutput: setOutput)
+        slowStart.release()
+        slowPrepare.release()
+        for task in [preparing, starting] {
+            switch await task.result {
+            case .failure(let error): #expect(error is CancellationError)
+            case .success: Issue.record("An obsolete capture request completed")
+            }
+        }
+        #expect(first.starts == 0 && second.stops > 0)
+        #expect(output === live && lifecycle.current === live && live.stops == 0)
+
+        let stopped = ProbeStream()
+        let gate = Gate()
+        defer { gate.release() }
+        let last = Task { try await lifecycle.start(prepare: {
+            await gate.wait()
+            return (stopped, 4)
+        }, setOutput: setOutput) }
+        try await gate.waitForEntry()
+        _ = lifecycle.invalidate()
+        gate.release()
+        switch await last.result {
+        case .failure(let error): #expect(error is CancellationError)
+        case .success: Issue.record("Stopped capture installed a new stream")
+        }
+        #expect(lifecycle.current == nil && output == nil && stopped.starts == 0)
+    }
+
     @Test func rfc6455HandshakeAcceptKeyMatchesStandardTestVector() {
         // RFC 6455 Section 1.3 canonical test vector
         let accept = WebRemoteAuth.webSocketAccept(for: "dGhlIHNhbXBsZSBub25jZQ==")

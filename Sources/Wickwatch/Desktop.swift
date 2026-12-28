@@ -5,7 +5,7 @@ import SwiftUI
 @MainActor
 final class LampPanel: NSPanel {
     let prefs: UserDefaults
-    var onPress: ((TimeInterval) -> Void)?
+    var onPress: ((NSEvent) -> Void)?
     var onTap: (() -> Void)?
     var openControls: (() -> Void)?
     var showContextMenu: ((NSEvent, NSView) -> Void)?
@@ -318,7 +318,7 @@ final class LampPanel: NSPanel {
             pressed = true
             // Expanding a right tab moves the window underneath this event.
             downPoint = convertPoint(toScreen: event.locationInWindow)
-            onPress?(event.timestamp)
+            onPress?(event)
             setTucked(false)
             dismissToolbar()
             downOrigin = frame.origin
@@ -499,7 +499,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     private lazy var form = PanelInputs(prefs: model.prefs)
-    private lazy var sessionMenu = SessionMenu(model: model, displayControl: displayControl, general: general) { [weak self] in
+    private lazy var sessionMenu = SessionMenu(model: model, displayControl: displayControl, general: general, form: form) { [weak self] in
         self?.showControls(fromLantern: false, toggle: false)
     }
     var previewPath: String?
@@ -509,6 +509,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private struct IconPress {
         let began: TimeInterval
         let closesPanel: Bool
+        let togglesManual: Bool
     }
     private var lampPress: IconPress?
     private var statusPress: IconPress?
@@ -532,7 +533,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.companionChanged = { [weak self] in self?.syncLantern() }
         model.appearanceChanged = { [weak self] in self?.syncStatus() }
         model.onSessionEnded = { [weak self] in self?.displayControl.handleSessionEnded() }
-        displayControl.onStateChanged = { [weak self] in self?.syncStatus() }
+        displayControl.onStateChanged = { [weak self] in
+            self?.syncStatus()
+            self?.webRemote.displayTopologyChanged()
+        }
         general.onThemeChange = { [weak self] selected in
             guard let self else { return }
             lantern?.setTheme(selected)
@@ -547,13 +551,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             case .toggleManual: model.toggleManualSession()
             case .toggleDisplayPrivacy: displayControl.togglePrivacyBlackout()
             case .toggleAgents: model.toggleAgentWatch()
-            case .showPanel: showControls(fromLantern: model.companion, toggle: false)
+            case .showPanel: showControls(fromLantern: model.effectiveCompanion, toggle: false)
             }
         }
         hotCorners?.start()
         if managesUserSettings {
             displayControl.start()
             installTerminationSignals()
+            model.prepareSessionReminders()
         }
         model.launch()
         if managesUserSettings {
@@ -608,13 +613,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func syncLantern() {
-        if model.companion {
+        if model.effectiveCompanion {
             if lantern == nil {
                 let lamp = LampPanel(model: model, displayControl: displayControl, theme: general.theme)
                 if panel?.isVisible == true { lamp.holdOpenForControls(true) }
-                lamp.onPress = { [weak self] time in
+                lamp.onPress = { [weak self] event in
                     guard let self else { return }
-                    lampPress = iconPress(at: time)
+                    lampPress = iconPress(for: event)
                 }
                 lamp.onTap = { [weak self] in
                     guard let self else { return }
@@ -705,11 +710,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         handleStatusButton(sender, event: NSApp.currentEvent)
     }
 
-    private func iconPress(at time: TimeInterval) -> IconPress {
-        IconPress(began: time, closesPanel: panel?.isVisible == true)
+    private func iconPress(for event: NSEvent) -> IconPress {
+        let modifiers = event.modifierFlags.intersection([.option, .command, .control, .shift])
+        return IconPress(began: event.timestamp, closesPanel: panel?.isVisible == true,
+                         togglesManual: modifiers == .option)
     }
 
     private func finishIconPress(_ press: IconPress?, fromLantern: Bool) {
+        if let press, press.togglesManual {
+            if let lastPanelDismissal, lastPanelDismissal >= press.began { return }
+            model.toggleManualSession()
+            return
+        }
         // Snapshot the intended direction on mouse-down. If AppKit has already dismissed the
         // panel during this very press, mouse-up completes the close instead of reopening it.
         if let press, press.closesPanel || (lastPanelDismissal.map { $0 >= press.began } ?? false) {
@@ -724,7 +736,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let event else { togglePanel(); return }
         switch event.type {
         case .leftMouseDown:
-            statusPress = iconPress(at: event.timestamp)
+            statusPress = iconPress(for: event)
         case .rightMouseUp:
             statusPress = nil
             showSessionMenu(for: event, in: button)
@@ -973,6 +985,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         lamp.setFrameOrigin(initialFrame.origin)
         model.prefs.set(NSStringFromPoint(initialFrame.origin), forKey: "origin")
         model.cancel()
+        guard let optionDown = checkMouse(.leftMouseDown, lamp, .option),
+              let optionUp = checkMouse(.leftMouseUp, lamp, .option),
+              let menuDown = checkMouse(.leftMouseDown, buttonWindow, .option),
+              let menuUp = checkMouse(.leftMouseUp, buttonWindow, .option) else { return false }
+        lamp.sendEvent(optionDown)
+        lamp.sendEvent(optionUp)
+        guard model.manual, panel == nil else { print("UI check failed: Option-click on the lantern"); return false }
+        handleStatusButton(button, event: menuDown)
+        handleStatusButton(button, event: menuUp)
+        guard !model.manual, panel == nil else { print("UI check failed: Option-click on the status item"); return false }
         return !model.showsUnlimitedMarker && button.title.isEmpty && item.length == compact
     }
 
@@ -1051,12 +1073,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                                        windowNumber: window.windowNumber, context: nil, characters: digit,
                                                        charactersIgnoringModifiers: digit, isARepeat: false, keyCode: 0),
                           window.performKeyEquivalent(with: event), form.page == page else {
-                        throw NSError(domain: "Wickwatch.UI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not show \(page) in \(theme) / \(appearance)"])
+                        throw NSError(domain: "Wickwatch.UI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Command-\(digit) failed to select \(page) in \(theme) / \(appearance)"])
                     }
                     try await Task.sleep(for: .milliseconds(220))
                     guard panel === window, model.active, general.theme == theme,
                           let view = window.contentView, !view.bounds.isEmpty else {
-                        throw NSError(domain: "Wickwatch.UI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not show \(page) in \(theme) / \(appearance)"])
+                        let state = "same window: \(panel === window), application active: \(NSApp.isActive), session active: \(model.active), theme: \(general.theme)"
+                        throw NSError(domain: "Wickwatch.UI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Lost \(page) in \(theme) / \(appearance) (\(state))"])
                     }
                     view.layoutSubtreeIfNeeded()
                     guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
@@ -1124,6 +1147,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         model.cancel()
         guard !model.active else { print("UI check failed: assertion release"); exit(1) }
+        // Screenshot runs exercise panel rendering. Run each countdown case separately so the
+        // real desktop never sees a cancelled window immediately replaced by a fresh countdown.
+        let environment = ProcessInfo.processInfo.environment
+        let mode = environment["WICKWATCH_UI_COUNTDOWN_MODE"] ?? (environment["WICKWATCH_UI_SNAPSHOTS"] == nil ? "cancel" : "skip")
+        switch mode {
+        case "cancel":
+            guard await DisconnectConfirmation.checkKeyboardCancellation(theme: general.theme) else {
+                print("UI check failed: local keyboard did not cancel display countdown"); exit(1)
+            }
+        case "full":
+            guard await DisconnectConfirmation.checkFullCountdown(theme: general.theme) else {
+                print("UI check failed: display countdown did not finish in one stable window"); exit(1)
+            }
+        case "skip": break
+        default:
+            print("UI check failed: unknown countdown verification mode"); exit(1)
+        }
         print("UI check: edge docking, native lamp/status context menus, live duration switch, menu countdown, unlimited marker, 4-button toolbar, 5 page shortcuts and renders, outside click, child interaction, deactivation, reopen with draft, assertion release: OK")
         NSApp.terminate(nil)
     }

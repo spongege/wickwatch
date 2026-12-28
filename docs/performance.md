@@ -138,6 +138,31 @@ Separate process and socket samples counted zero children, TCP listeners and UDP
 python3 Tests/Performance/desktop.py dist/Wickwatch.app --scenario idle --seconds 30 --theme classic --theme onePiece --theme naruto
 ```
 
+### v0.8.0 on the same Mac · 同机升级对照
+
+The installed 0.7.0 and the 0.8.0 release candidate were measured on the same M3 Pro on the same day. Each cold-idle run used isolated preferences, a visible desktop companion, a closed panel and browser sharing off. The probe sampled seven times over 30 seconds after a five-second warm-up. Values below are physical footprint medians and CPU as a percentage of one core.
+
+同日使用一台 M3 Pro 对照现有 0.7.0 和 0.8.0 发布候选。冷启动时使用隔离偏好，显示桌面提灯，关闭控制面板和浏览器直连。预热 5 秒后，在 30 秒内采样 7 次。下表内存为进程物理占用中位数，CPU 以单核为 100%。
+
+| Theme / 主题 | 0.7.0 footprint | 0.8.0 footprint | 0.7.0 CPU | 0.8.0 CPU |
+| --- | ---: | ---: | ---: | ---: |
+| Classic / 经典 | 18.09 MiB | 17.55 MiB | 0.009% | 0.346% |
+| One Piece / 海贼王 | 18.41 MiB | 17.31 MiB | 0.014% | 0.013% |
+| Naruto / 火影忍者 | 18.39 MiB | 17.56 MiB | 0.013% | 0.021% |
+| Attack on Titan / 进击的巨人 | — | 17.55 MiB | — | 0.029% |
+
+Classic had intermittent CPU spikes on both versions (additional 30-second runs: 0.610% on 0.7.0, 0.066% on 0.8.0). In a separate 60-second alternating comparison on battery, with one display and the pointer away from the 40-point lantern, the four readings in order were **0.009%** (0.7.0), **0.009%, 0.010%** (0.8.0) and **0.272%** (0.7.0). The pointer moved during the final run. Each of these four runs had zero child processes and TCP listeners. The quiet matched runs support a similar idle CPU cost; they do not establish a speedup.
+
+经典主题在两个版本都出现过瞬时 CPU 波动，另一次 30 秒测试旧版为 0.610%、新版为 0.066%。另以电池供电、单屏、40 pt 提灯、光标在提灯之外进行四轮各 60 秒交替对照，依次为旧版 **0.009%**、新版 **0.009%**、新版 **0.010%**、旧版 **0.272%**。最后一轮光标有移动。四轮均为零子进程、零 TCP 监听。安静条件下空闲 CPU 相近。
+
+First opening the Classic panel produced a different working set from cold idle. Seven seconds after closing the panel, the next 30-second sample measured **34.41 MiB** in 0.7.0 and **37.91 MiB** in 0.8.0, a **3.50 MiB** increase. With identical arm64 archive options, the local ZIP grew from **2,181,221** to **2,363,943 bytes**, an increase of **178.4 KiB (8.38%)**.
+
+首次打开经典面板再关闭，进程占用与从未打开面板的冷态有差异。关闭后等待 7 秒，再采样 30 秒，旧版为 **34.41 MiB**、新版为 **37.91 MiB**，同路径增加 **3.50 MiB**。本机用相同参数打包的 arm64 ZIP 从 **2,181,221 字节**增至 **2,363,943 字节**，增加 **178.4 KiB（8.38%）**。
+
+The fifth-second disconnect and macOS lock recovery were checked on the physical built-in display. The virtual display became active, then the system locked once. Before sign-in, the physical display was active again at its original brightness and the virtual display was gone. No emergency recovery was needed. A single countdown window also kept its frame and static pixels stable through all five seconds.
+
+真机完成五秒倒计时后，内建屏离线并由虚拟屏接管。触发一次真正的 macOS 锁屏后，在认证前就观察到内建屏重新在线、亮度还原、虚拟屏移除；未调用应急恢复。独立倒计时窗口的尺寸、位置和静态图像区域在这五秒内保持稳定。
+
 ## Interaction and compatibility · 交互与兼容性
 
 The final release candidate passed 44 Swift tests in seven suites on the M3 Pro. The extracted app exercised all four pages, the three toolbar placements, system and display assertions, command/PID/timed sessions, invalid input and cancellation. Opening a second native app closed the panel and left the 83-point lantern visible. Reopening via Launch Services restored the controls. A separate native host exercised the status button, a tracked menu, a popover and Escape. The outside-click callback was exercised in process. The Mac did not grant global input automation, so that run did not inject a real desktop click. Power guard thresholds and wall-clock transitions were covered in tests, without changing the Mac’s clock or battery level.

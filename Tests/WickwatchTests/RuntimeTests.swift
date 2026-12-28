@@ -79,12 +79,15 @@ struct RuntimeTests {
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
         var reads = 0
-        let model = LampState(prefs: defaults, powerLimited: { _ in reads += 1; return false },
-                              presenceScan: { _ in ["codex"] })
+        let baseline = Date().addingTimeInterval(86_400)
+        var elapsed: TimeInterval = 0
+        let model = LampState(prefs: defaults, scanTime: { ScanInstant(date: baseline.addingTimeInterval(elapsed), uptime: elapsed) },
+                              powerLimited: { _ in reads += 1; return false }, presenceScan: { _ in ["codex"] })
         defer { model.stop() }
         model.mode = .presence
         model.launch()
         let work = try #require(model.sampleTask)
+        elapsed = 0.1  // A fast scan, regardless of when the shared CI runner resumes this actor.
         await work.value
         #expect(reads == 1)
         #expect(model.active)
@@ -96,27 +99,31 @@ struct RuntimeTests {
         let defaults = try #require(UserDefaults(suiteName: domain))
         defer { defaults.removePersistentDomain(forName: domain) }
         let finish = DispatchSemaphore(value: 0)
+        let (started, signalStarted) = AsyncStream<Void>.makeStream()
         var reads = 0
         var paused = false
-        let model = LampState(prefs: defaults, powerLimited: { _ in reads += 1; return paused },
-                              presenceScan: { _ in
-            _ = finish.wait(timeout: .now() + 15)
+        let baseline = Date().addingTimeInterval(86_400)
+        var elapsed: TimeInterval = 0
+        let model = LampState(prefs: defaults, scanTime: { ScanInstant(date: baseline.addingTimeInterval(elapsed), uptime: elapsed) },
+                              powerLimited: { _ in reads += 1; return paused }, presenceScan: { _ in
+            signalStarted.yield(())
+            signalStarted.finish()
+            finish.wait()
             return ["codex"]
         })
         defer { model.stop(); finish.signal() }
         model.mode = .presence
         model.launch()
         let work = try #require(model.sampleTask)
-        #expect(model.scheduledWake != nil)
-        // No scan has returned. Wait until the independent 3-second protection
-        // tick has actually executed, then change power before releasing ps.
-        let timeout = ProcessInfo.processInfo.systemUptime + 9
-        while reads < 2 && ProcessInfo.processInfo.systemUptime < timeout {
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        #expect(reads >= 2)
-        #expect(model.sampleTask != nil)
+        var iterator = started.makeAsyncIterator()
+        _ = await iterator.next()
+        let powerTick = try #require(model.clock)
+        #expect(powerTick.fireDate == baseline.addingTimeInterval(3))
+        elapsed = 3
+        powerTick.fire()
+        #expect(reads == 2 && model.sampleTask != nil)
         let readsBeforeFinish = reads
+        elapsed = 4
         paused = true
         finish.signal()
         await work.value

@@ -38,12 +38,63 @@ enum WebRemoteQuality: String, CaseIterable, Identifiable {
     }
 }
 
+@MainActor
+protocol SwitchableCaptureStream: AnyObject {
+    func startCapture() async throws
+    func stopCapture() async throws
+}
+
+extension SCStream: SwitchableCaptureStream {}
+
+/// A display may disappear, or the final viewer may leave, at either ScreenCaptureKit await.
+@MainActor
+final class CaptureStreamLifecycle<Stream: SwitchableCaptureStream> {
+    private var generation: UInt64 = 0
+    private(set) var current: Stream?
+
+    func invalidate() -> Stream? {
+        generation &+= 1
+        defer { current = nil }
+        return current
+    }
+
+    func start(prepare: () async throws -> (Stream, CGDirectDisplayID),
+               setOutput: (Stream?, CGDirectDisplayID?) -> Void) async throws {
+        let previous = invalidate()
+        let request = generation
+        setOutput(nil, nil)
+        if let previous { try? await previous.stopCapture() }
+        try check(request)
+        let (next, displayID) = try await prepare()
+        try check(request)
+        current = next
+        setOutput(next, displayID)
+        do {
+            try await next.startCapture()
+            try check(request)
+        } catch {
+            if generation == request {
+                _ = invalidate()
+                setOutput(nil, nil)
+            }
+            // A stop issued before startCapture returned may not have stopped the new stream.
+            try? await next.stopCapture()
+            throw error
+        }
+    }
+
+    private func check(_ request: UInt64) throws {
+        if request != generation || Task.isCancelled { throw CancellationError() }
+    }
+}
+
 /// Hardware-accelerated ScreenCaptureKit stream that encodes dirty frames to JPEG
 /// with strict backpressure and zero intermediate GPU cache growth.
 final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @unchecked Sendable {
     private let lock = NSLock()
     private let captureQueue = DispatchQueue(label: "io.github.spongege.wickwatch.webcapture", qos: .userInitiated)
     private let ciContext = CIContext(options: [.cacheIntermediates: false, .useSoftwareRenderer: false])
+    @MainActor private lazy var lifecycle = CaptureStreamLifecycle<SCStream>()
     private var stream: SCStream?
     private var encoding = false
     private var currentQuality: WebRemoteQuality = .balanced
@@ -56,10 +107,23 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @un
         return body()
     }
 
+    @MainActor
     func start(displayID: CGDirectDisplayID?, quality: WebRemoteQuality,
                onFrame: @escaping (Data, Int, Int) -> Void) async throws {
-        await stop()
+        try await lifecycle.start {
+            try await prepareStream(displayID: displayID, quality: quality)
+        } setOutput: { stream, chosen in
+            withLock {
+                self.stream = stream
+                self.onFrame = stream == nil ? nil : onFrame
+                if let chosen { self.targetDisplayID = chosen }
+                self.currentQuality = quality
+                self.encoding = false
+            }
+        }
+    }
 
+    private func prepareStream(displayID: CGDirectDisplayID?, quality: WebRemoteQuality) async throws -> (SCStream, CGDirectDisplayID) {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         let chosen: SCDisplay
         if let displayID, let exact = content.displays.first(where: { $0.displayID == displayID }) {
@@ -86,28 +150,18 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let newStream = SCStream(filter: filter, configuration: config, delegate: self)
         try newStream.addStreamOutput(self, type: .screen, sampleHandlerQueue: captureQueue)
 
-        withLock {
-            self.stream = newStream
-            self.currentQuality = quality
-            self.targetDisplayID = chosen.displayID
-            self.onFrame = onFrame
-            self.encoding = false
-        }
-
-        try await newStream.startCapture()
+        return (newStream, chosen.displayID)
     }
 
-    func stop() async {
-        let active: SCStream? = withLock {
-            let previous = stream
+    @MainActor
+    func stop() {
+        let previous = lifecycle.invalidate()
+        withLock {
             stream = nil
             onFrame = nil
             encoding = false
-            return previous
         }
-        if let active {
-            try? await active.stopCapture()
-        }
+        if let previous { Task { try? await previous.stopCapture() } }
     }
 
     var activeDisplayID: CGDirectDisplayID {
@@ -131,7 +185,7 @@ final class ScreenCaptureEngine: NSObject, SCStreamOutput, SCStreamDelegate, @un
 
         defer {
             lock.lock()
-            encoding = false
+            if self.stream === stream { encoding = false }
             lock.unlock()
         }
 

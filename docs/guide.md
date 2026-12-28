@@ -2,14 +2,14 @@
 
 [简体中文](guide.zh-CN.md) · [Project overview](../README.md) · [Downloads](https://github.com/spongege/wickwatch/releases/latest)
 
-This guide covers **v0.7.0**. Use **Session** for timed or unlimited holds (including live duration switching while lit), **Display** for physical display disconnection and virtual HiDPI screens, **Smart** for coding agents and zero-polling triggers, **Connect** for built-in direct iPhone/browser remote access and native VNC, and **Settings** for custom lantern size/opacity, shortcuts, menu bar countdown, and general preferences.
+This guide covers **Wickwatch 0.8.0 (build 13)**. Use **Session** to set an end time, start a scene or see why the Mac is awake. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
 
 ## 1. Install, update and reopen
 
 1. Check **Apple menu → About This Mac**: download `arm64` for Apple silicon or `x86_64` for Intel (both require macOS 14 or later), along with the matching `.sha256` file from the same release.
 2. Verify the download before unzipping:
    ```sh
-   shasum -a 256 -c Wickwatch-0.7.0-macOS-arm64.zip.sha256
+   shasum -a 256 -c Wickwatch-0.8.0-macOS-arm64.zip.sha256
    # Verify signature structure after installing
    codesign --verify --strict /Applications/Wickwatch.app
    ```
@@ -21,7 +21,7 @@ Release builds use ad-hoc signing without Apple notarization. Authorize first la
 
 ## 2. Lantern states, telemetry and context menu
 
-Left-click either the desktop lantern or menu bar icon to **toggle the same panel** (open if closed, close if open, across both icons). Right-click or Control-click either icon for the native context menu.
+Click the desktop lantern or menu bar icon to toggle the same panel. **Option-click (⌥)** either icon to start a manual session with the selected preset, cancel a session waiting for idle, or end a running manual session. Right-click or Control-click either icon for **Set end time…**, **Watch options** and display controls.
 
 | State | Meaning | Actions |
 | --- | --- | --- |
@@ -31,7 +31,7 @@ Left-click either the desktop lantern or menu bar icon to **toggle the same pane
 | **Manual session · Waiting for idle** | Armed to begin after continuous input inactivity. | Switch target duration or cancel the pending session. |
 | **On agent watch / Winding down** | A watched coding agent signaled or is in its grace interval. | Inspect active agents on the **Smart** page. |
 | **Smart trigger active** | A watched macOS app is running or AC power trigger is active. | Header shows trigger source (e.g., `Xcode · AC power`). |
-| **Screen off (Indigo crescent / ◐)** | Physical display(s) are soft-disconnected behind a virtual HiDPI screen. | Press **⌃⌥⌘D**, choose **Restore physical display**, click footer **Restore screen**, or run `--restore-displays`. |
+| **Screen off (indigo crescent / ◐)** | Wickwatch has disconnected one or more physical displays. | With the default settings, press **Control–Command–Q** to lock macOS and reconnect the displays. You can also choose **Restore physical display**, click **Restore screen** in the footer or run `--restore-displays`. |
 
 While open, the hero header displays live **battery %, power source, thermal state, active display count**, and a thin remaining-time progress bar for timed sessions. Closing the panel releases the SwiftUI tree with zero background polling.
 
@@ -47,19 +47,37 @@ While open, the hero header displays live **battery %, power source, thermal sta
 5. **Start when idle** delays countdown start until 1, 2, 4, 5 (default), 10, or 15 minutes pass without keyboard/mouse input.
 6. **Today’s summary & System sleep blockers**: View today’s accumulated watch minutes and session count, or expand **System sleep blockers** to query `IOPMCopyAssertionsByProcess` on demand (zero subprocesses, zero background polling) and inspect every process currently preventing macOS sleep.
 
+### End at a specific time
+
+Choose **Session → Set end time…**, or the same item in the right-click menu. Enter the local time. **Next occurrence** picks today if the time is still ahead, or tomorrow if it has passed. Choose **Tomorrow** to select the next day explicitly. Check the displayed day, date and time, then click **Start until this time**. This starts immediately or changes the deadline of the current manual session.
+
+### Scenes and reminders
+
+- **Present for 1 hour** starts a manual session, keeps the display on and temporarily hides the desktop lantern. You can still open the controls from the menu bar.
+- **Background task for 2 hours** keeps the Mac awake, allows the display to sleep and follows your usual desktop lantern preference. For either scene the header shows the effective display and lantern settings. Your normal preferences apply again when the scene ends. Both scenes are also available under **Watch options** in the right-click menu.
+- To get a reminder, turn on **Remind me 5 minutes before the end** in **Session** and allow macOS notifications. This is off by default. Wickwatch schedules a notification only for a running, finite manual session with **more than five minutes left**. Choose **Extend 15 minutes** in its notification actions to add time to that session. Ending or rescheduling the session clears the old reminder. If permission or scheduling fails, check the message under the switch.
+
+### Why is my Mac awake?
+
+Click the status heading at the top of the panel or choose **Watch options → Why is my Mac awake?** in the right-click menu. The list shows the manual session or scene and all automatic reasons currently keeping the Mac awake. Before ending a manual session, the panel names any automatic reasons that will continue. For example, Xcode can still be keeping watch after a presentation ends.
+
+Use **Session → Automatic watch → Pause for…** to suspend agent, app and AC-power holds for 15 minutes, 1 hour or 2 hours. The right-click **Watch options** menu also offers a one-hour pause. The manual session keeps its deadline. The panel and menu show when the pause ends and offer **Resume now**. When the pause ends, Wickwatch checks the current conditions.
+
+For a one-time task, choose **Session → Follow an app this time…** or open it from **Watch options**. Select a running app. **Stop following** ends that watch early. Quitting the selected instance ends it automatically, and reopening the app starts a new instance. Use **Smart → Keep awake while apps run** for a recurring rule.
+
 ## 4. Display control & physical display disconnect (**Display** tab)
 
 ### 4.1 Privacy blackout (disconnect physical display + virtual screen)
 
-When stepping away or controlling your Mac remotely, click **Disconnect physical display** to put physical panel(s) into genuine dark standby while keeping a GPU-rendered HiDPI desktop alive for Screen Sharing and GUI tasks:
+Choose **Display → Disconnect physical display** to keep a virtual desktop available for remote Screen Sharing and GUI tasks. A countdown in the current theme shows the target and counts from **5 to 1** before disconnection. Press any key on the Mac or click **Cancel** to keep the displays connected. Disconnecting a single screen uses the same countdown. Reconnecting an existing screen takes effect immediately.
 
 1. **Safety gate**: Wickwatch creates a `CGVirtualDisplay` (`Wickwatch Virtual Display`) and verifies WindowServer activates it before touching any physical screen. If the virtual screen fails to come online, physical displays remain untouched.
 2. **Session-scoped soft disconnect & brightness restore**: Saves each physical display’s hardware brightness, applies `.forSession` soft-disconnection (plus backlight dimming where supported), and persists recovery state locally.
 3. **Virtual resolution presets**: **Match main display** (default), **1920 × 1080 HiDPI (16:9)**, **2560 × 1440 HiDPI (16:9)**, or **1440 × 900 HiDPI (16:10)**.
-4. **Six-layer recovery**:
-   - **Press Touch ID / power key** (default on): Pressing the MacBook’s top-right Touch ID key triggers macOS’s lock notification; Wickwatch immediately reconnects physical displays and restores brightness onto the lock screen so you can unlock with Touch ID right away. Disable under **Display** if you want locked remote sessions to stay dark.
-   - **Global shortcut**: Default **⌃⌥⌘D** (customizable under **Settings → Global shortcuts**), works blindly while the screen is off with zero Accessibility or Input Monitoring permissions.
-   - **Auto-restore when session ends** (default on): Automatically reconnects physical displays and restores brightness when your timed session finishes.
+4. **Restore physical displays**
+   - **Lock macOS.** With **Display → Restore physical displays on system lock** enabled (the default), press **Control–Command–Q (⌃⌘Q)** or choose **Apple menu → Lock Screen**. On a Mac with Touch ID, a key press that actually locks macOS triggers the same recovery. Wickwatch reconnects the screens and restores their saved brightness. The Mac stays at the lock screen and requires normal authentication. You can turn off lock-triggered recovery for a remote session that should stay dark.
+   - **Optional global shortcut.** Physical display disconnect is unassigned by default in 0.8.0. To toggle disconnect/restore from the keyboard, assign a shortcut in **Settings → Global shortcuts**. An explicitly saved binding is preserved on upgrade.
+   - **Restore when the session ends** is on by default. If an automatic hold remains after the manual session ends, restoration waits until the Mac is no longer on watch.
    - **Auto-restore on system wake** (default on): Reconnects displays on wake (disable for headless remote hosts).
    - **Quit, signal & crash recovery**: `applicationWillTerminate` and `SIGTERM`/`SIGINT` handlers synchronously restore displays; relaunching after an abrupt kill automatically recovers persisted display IDs.
    - **SSH / CLI recovery**: Run `/Applications/Wickwatch.app/Contents/MacOS/Wickwatch --restore-displays` from any terminal or SSH session.
@@ -70,7 +88,7 @@ When stepping away or controlling your Mac remotely, click **Disconnect physical
 
 - **Per-display switch**: Whenever ≥2 active displays are present (e.g., MacBook + external monitor), soft-disconnect any individual physical display (such as turning off the built-in laptop panel while working open-lid on an external monitor). Wickwatch blocks disconnecting the last remaining active display unless Privacy Blackout is used.
 - **Standalone virtual HiDPI display**: Attach an independent HiDPI virtual desktop without turning off physical displays. Turning it off automatically restores any physical displays relying on it first.
-- **Sleep displays now**: Invokes macOS `pmset displaysleepnow` to sleep physical displays immediately while keeping the Mac system awake.
+- **Sleep displays now** runs `pmset displaysleepnow` immediately. A running watch can continue to keep the Mac awake while the displays sleep.
 
 ## 5. Agent detection & zero-polling smart triggers (**Smart** tab)
 
@@ -92,7 +110,7 @@ When stepping away or controlling your Mac remotely, click **Disconnect physical
 3. On an iPhone or computer on the same LAN or VPN:
    - **QR scan**: Point your iPhone Camera at the inline QR code to open Safari straight into the Mac desktop with a one-time session token.
    - **Manual URL**: Open `http://<LAN-IP>:8765` in any browser and enter the 6-digit **PIN** (5 failed attempts trigger a 30-second cooldown; regenerate anytime).
-4. Use **Touchpad** or **Direct-tap** mode, the mobile keyboard drawer (full English & IME text + `⌘/⌥/⌃/⇧/Esc/Tab/Arrows`), display switcher, quality presets, and one-tap **Disconnect / Restore physical display** from the floating mobile bar. Screen capture stops automatically when all browsers disconnect.
+4. Use **Touchpad** or **Direct-tap**, the mobile keyboard drawer (including IME input and modifier keys), the display switcher and quality presets. The privacy button starts the same five-second countdown shown on the Mac. During the countdown, click the button again or send keyboard input to cancel. Screen capture stops when all browsers disconnect.
 
 ### 6.2 Native macOS Screen Sharing (VNC `:5900`)
 
@@ -100,13 +118,13 @@ Opening **Connect** or pressing **Refresh** probes loopback port `5900` and show
 
 ## 7. Borderless panel, custom lantern size/opacity & settings (**Settings** tab)
 
-Choose **Interface theme** at the top of **Settings** (⌘5). Alternatively, right-click or Control-click the desktop lantern or menu bar icon, open **Interface theme**, and select a theme. A checkmark follows the active theme in both menus. Classic retains the copper lantern, One Piece uses a red-banded straw hat and nautical chart, and Naruto uses a Leaf emblem and ink landscape. The five tabs, desktop companion, status item and built-in browser controls update together. You can switch during a session or while a phone is connected. A new installation or an upgrade without a saved theme starts in Classic. **General → Appearance** controls light and dark independently. The menu bar uses a single-color version of the selected emblem so it stays legible over the desktop.
+Choose **Interface theme** at the top of **Settings** (⌘5). Alternatively, right-click or Control-click the desktop lantern or menu bar icon, open **Interface theme**, and select a theme. A checkmark follows the active theme in both menus. Classic retains the copper lantern, One Piece uses a red-banded straw hat and nautical chart, Naruto uses a Leaf emblem and ink landscape, and **Attack on Titan** pairs the Survey Corps’ Wings of Freedom insignia with ramparts. The five tabs, desktop companion, status item and built-in browser controls update together. You can switch during a session or while a phone is connected. A new installation or an upgrade without a saved theme starts in Classic. **General → Appearance** controls light and dark independently. The menu bar uses a single-color version of the selected emblem so it stays legible over the desktop.
 
 
 - **Borderless floating panel**: Opens as a clean rounded floating card without standard title-bar traffic lights; click anywhere outside, switch apps, or press `Esc` to dismiss while keeping active sessions and drafts.
-- **Desktop lantern size & opacity**: Presets **Compact 40 pt (default) / Small 64 pt / Medium 83 pt / Large 104 pt**, plus a continuous **28–120 pt** custom size slider and **20%–100%** live opacity slider. Optional outer-edge tucking and 4-button hover toolbar (below / left / right).
+- **Desktop lantern size & opacity**: Presets **Compact 40 pt (default) / Small 64 pt / Original 83 pt / Large 104 pt**, plus a continuous **28–120 pt** custom size slider and **20%–100%** live opacity slider. Optional outer-edge tucking and 4-button hover toolbar (below / left / right).
 - **Show remaining time in menu bar**: Opt-in compact minute-aligned countdown (`29m`, `1h58`) with zero 1-second background wakeups. Unlimited sessions always show **♾️**.
-- **Global shortcuts & hot corners**: Native Carbon hotkeys (zero extra permissions) for Manual session (**⌃⌥⌘K**), Physical display disconnect (**⌃⌥⌘D**), Agent watch, and Controls; all four actions are also available for half-second screen hot corners.
+- **Global shortcuts and hot corners.** Manual session defaults to **⌃⌥⌘K**. Physical display disconnect, Agent watch and Controls can each be assigned a global shortcut, and all four actions can be assigned to a half-second hot corner.
 - **General**: Instant light/dark/system appearance, system/English/Simplified Chinese language, native macOS Login Items, and manual or opt-in daily GitHub release checks.
 
 ## 8. CLI reference
@@ -124,10 +142,10 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 9. Capability reference
 
-| Area | Available in v0.7.0 | Scope & boundaries |
+| Area | Available in v0.8.0 | Scope & boundaries |
 | --- | --- | --- |
-| Manual watch | 30/60/120m, Unlimited (♾️), Custom (1–720m), **live duration switching while lit**, +15/+30m extend, idle arming, daily stats. | Prevents user-idle sleep; explicit Sleep, shutdown, and lid policy remain under macOS control. |
-| Displays & privacy | **HiDPI virtual display + physical display soft-disconnect**, per-display toggle, standalone virtual display, instant display sleep, 5-layer recovery. | Uses CoreGraphics virtual displays and `.forSession` display configuration; base M3 advisory shown; no root daemon installed. |
-| Smart automation | Agent detection (CPU activity / presence), **zero-polling app triggers**, **AC power connect/unplug triggers**, battery/thermal guard. | Guard pauses automatic holds; manual holds remain independent. |
+| Manual watch | Duration presets, local end time, presentation and background scenes, +15/+30-minute extensions, optional notification, delayed start and daily stats. | macOS still controls explicit sleep, shutdown and lid behavior. |
+| Displays and privacy | Five-second disconnect countdown, virtual HiDPI desktop, per-display switches, immediate display sleep and system-lock recovery. | Uses session-scoped CoreGraphics display configuration. Wickwatch shows an advisory for base M3 hardware. |
+| Smart automation | Agent detection, recurring and one-time app watches, AC triggers, timed pause and an explanation of all active reasons. | Battery and thermal protection can suspend automatic holds. Manual holds remain independent. |
 | System insight | Live header telemetry (battery, thermal, displays), on-demand **System sleep blockers** (`IOPMCopyAssertionsByProcess`), live `:5900` sharing probe. | Read on demand while the panel is open; zero background sampling when closed. |
 | Remote access | Native VNC URL/QR, optional Mac/Linux browser controller, and owner-configured private HTTPS host mode. | Authentication and TLS remain under macOS and owner control; no public relay. |

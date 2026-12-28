@@ -41,6 +41,15 @@ enum WebRemoteViewer {
   --radius:6px; --key-radius:4px; --pill:6px;
   --title-font:"Hiragino Mincho ProN","Songti SC",Georgia,serif;
 }
+:root[data-theme="titan"] {
+  --bg:#192821; --stage:#101b16; --card:#26372e; --field:#192a23; --chrome:#21332b;
+  --text:#f3f2e5; --muted:#c2cbbc; --accent:#c5d6a6; --on-accent:#1c3122;
+  --line:#647567; --key:#344a3e; --gold:#d2b878; --danger:#ffc3ad; --danger-bg:#563931;
+  --warn:#f9eed7; --warn-bg:#584a34; --cursor:#92aa78;
+  --backdrop:linear-gradient(143deg,#193126,#3b5242 52%,#17241f);
+  --radius:8px; --key-radius:5px; --pill:8px;
+  --title-font:Georgia,"Songti SC","Songti TC",serif;
+}
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none }
 html,body { margin:0; width:100%; height:100%; background:var(--bg); color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; overflow:hidden }
@@ -56,15 +65,16 @@ button:active:not(:disabled) { opacity:.8 }
   letter-spacing:2px; text-transform:uppercase; margin-bottom:8px }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--gold) }
 .emblem,.chart { display:none; pointer-events:none }
-[data-theme="onePiece"] .ocean,[data-theme="naruto"] .leaf { display:inline-block }
-[data-theme="onePiece"] .dot,[data-theme="naruto"] .dot { display:none }
+[data-theme="onePiece"] .ocean,[data-theme="naruto"] .leaf,[data-theme="titan"] .scout { display:inline-block }
+:root:not([data-theme="classic"]) .dot { display:none }
 .emblem { width:48px; height:48px; flex:none }
 .chart { position:absolute; width:118px; height:74px; right:20px; top:12px; color:var(--gold); opacity:.45 }
 @media (max-width:360px) { .chart { width:76px; right:14px } }
 [data-theme="naruto"] .chart { color:#955a44; opacity:.30 }
 [data-theme="onePiece"] .card { border-top:2px solid var(--gold); box-shadow:inset 0 0 0 4px var(--card),inset 0 0 0 5px #74938b50,0 12px 34px #0004 }
 [data-theme="naruto"] .card { border-top:6px solid #633329; border-bottom:3px solid #633329; box-shadow:inset 4px 0 #d8cabb,0 12px 34px #0004 }
-[data-theme="onePiece"] .brand,[data-theme="naruto"] .brand { margin-bottom:15px; gap:10px }
+[data-theme="titan"] .card { border-top:2px solid var(--gold); outline:1px dashed #acb59a70; outline-offset:-6px }
+:root:not([data-theme="classic"]) .brand { margin-bottom:15px; gap:10px }
 h1 { position:relative; margin:0 0 6px; font:650 22px/1.3 var(--title-font) }
 .sub { margin:0 0 18px; font-size:13px; color:var(--muted); line-height:1.5 }
 input.pin { width:100%; padding:13px 14px; border-radius:var(--key-radius); border:1px solid var(--line);
@@ -104,6 +114,7 @@ select.btn { appearance:none; -webkit-appearance:none }
 #statusPill .emblem { width:18px; height:18px }
 [data-theme="onePiece"] #bar,[data-theme="onePiece"] #kbDrawer { border-bottom:2px solid var(--gold) }
 [data-theme="naruto"] #bar,[data-theme="naruto"] #kbDrawer { border-left:4px solid #9d3e28 }
+[data-theme="titan"] #bar,[data-theme="titan"] #kbDrawer { border-top:2px solid var(--gold) }
 </style>
 </head>
 <body>
@@ -122,13 +133,23 @@ select.btn { appearance:none; -webkit-appearance:none }
       <path d="M9 9 43 8l1 34-34 2Z" fill="none" stroke="#e49b75"/>
       <path d="m11 36 8-19c2-5 7-8 13-9l-2 5 9-2c-2 4-5 6-9 7 6 2 8 7 6 12-2 6-10 9-15 5-4-3-4-8-1-11 3-4 9-4 11 0 1 3-1 6-4 6-2 0-3-2-2-4m-14 10 10-1" fill="none" stroke="#faedcc" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
     </symbol>
+    <path id="scout-wing" d="\#(ScoutInsignia.webWingPath)"/>
+    <symbol id="wings-of-freedom" viewBox="-20 -5 140 140">
+      <path d="M2 10H98V104L50 129 2 104Z" fill="#c4c8be" stroke="#273431" stroke-width="4"/>
+      <path d="M50 11v115" fill="none" stroke="#707e73" stroke-width="1.5"/>
+      <g stroke="#243132" stroke-width="1.2" stroke-linejoin="round">
+        <use href="#scout-wing" fill="#294965" transform="translate(100 0) scale(-1 1)"/>
+        <use href="#scout-wing" fill="#edeedc"/>
+      </g>
+    </symbol>
   </defs>
 </svg>
 <div id="auth">
   <div class="card">
     <div class="brand"><span class="dot"></span>
       <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
-      <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>Wickwatch
+      <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>
+      <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>Wickwatch
     </div>
     <svg class="chart ocean" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
       <g stroke-width=".7"><circle cx="82" cy="34" r="24"/><circle cx="82" cy="34" r="19"/>
@@ -138,6 +159,11 @@ select.btn { appearance:none; -webkit-appearance:none }
     <svg class="chart leaf" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
       <path d="M6 63c20-7 18-22 42-30S82 39 114 8M9 67c25-9 24-22 41-27s36 2 65-26M21 69c17-4 23-21 39-23s32-2 56-23M38 70c19-17 25-15 38-18s25-8 39-18" stroke-width="1.1"/>
       <path d="m78 17 4-9 4 7 4-3 3 3" stroke-width=".9"/>
+    </svg>
+    <svg class="chart scout" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
+      <g stroke-width="1.5"><circle cx="90" cy="93" r="84"/><circle cx="90" cy="93" r="63"/>
+        <circle cx="90" cy="93" r="44"/></g>
+      <path d="m18 50-4-2 1-5 5 1m12 22-4-2 1-5 5 1m14-36-2-5 5-2 2 5m35-5 1-5h5l-1 5m-2 21 2-5h4v4" stroke-width="1"/>
     </svg>
     <h1>连接到 Mac 桌面</h1>
     <p class="sub">输入 Mac 上 Wickwatch「连接」页显示的 6 位访问码，或直接扫描二维码免输连接。</p>
@@ -154,6 +180,7 @@ select.btn { appearance:none; -webkit-appearance:none }
   <div id="statusPill">
     <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
     <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>
+    <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>
     <span id="statusText">连接中…</span>
   </div>
 
@@ -210,12 +237,12 @@ select.btn { appearance:none; -webkit-appearance:none }
   const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
   let touchMode = isTouch ? 'trackpad' : 'direct';
   let ws = null, authed = false, frameW = 1, frameH = 1;
-  let curX = 0.5, curY = 0.5, privacyActive = false;
+  let curX = 0.5, curY = 0.5, privacyActive = false, disconnectSeconds = 0;
   let activeMods = { command: false, option: false, control: false, shift: false };
   let rendering = false, fpsCount = 0, lastFpsTs = performance.now();
 
   function applyTheme(theme) {
-    if (theme === 'classic' || theme === 'onePiece' || theme === 'naruto') {
+    if (theme === 'classic' || theme === 'onePiece' || theme === 'naruto' || theme === 'titan') {
       document.documentElement.dataset.theme = theme;
     }
   }
@@ -319,7 +346,7 @@ select.btn { appearance:none; -webkit-appearance:none }
         stageEl.style.display = 'block';
         $('connectBtn').disabled = false;
         updateDisplays(msg.displays || [], msg.selectedDisplay);
-        updatePrivacy(!!msg.privacyActive);
+        updatePrivacy(!!msg.privacyActive, msg.disconnectSeconds || 0);
         updateModeLabel();
         if (msg.warning) showBanner(msg.warning);
       } else if (msg.type === 'auth_err') {
@@ -328,9 +355,11 @@ select.btn { appearance:none; -webkit-appearance:none }
         ws.close();
       } else if (msg.type === 'theme' && authed) {
         applyTheme(msg.theme);
+      } else if (msg.type === 'disconnectCountdown' && authed) {
+        updatePrivacy(privacyActive, msg.seconds);
       } else if (msg.type === 'state') {
         updateDisplays(msg.displays || [], msg.selectedDisplay);
-        updatePrivacy(!!msg.privacyActive);
+        updatePrivacy(!!msg.privacyActive, msg.disconnectSeconds || 0);
         if (msg.message) showBanner(msg.message);
       } else if (msg.type === 'error') {
         showBanner(msg.message || '发生错误');
@@ -363,10 +392,11 @@ select.btn { appearance:none; -webkit-appearance:none }
     dispSel.style.display = list.length > 1 ? 'inline-block' : 'none';
   }
 
-  function updatePrivacy(on) {
+  function updatePrivacy(on, seconds) {
     privacyActive = on;
-    privBtn.textContent = on ? '恢复物理屏' : '断开物理屏';
-    privBtn.classList.toggle('warn', on);
+    disconnectSeconds = seconds;
+    privBtn.textContent = seconds > 0 ? `取消断屏 · ${seconds}` : (on ? '恢复物理屏' : '断开物理屏');
+    privBtn.classList.toggle('warn', on || seconds > 0);
   }
 
   $('connectBtn').onclick = () => {
@@ -393,7 +423,13 @@ select.btn { appearance:none; -webkit-appearance:none }
   $('rclickBtn').onclick = () => send({ type: 'rightclick', x: curX, y: curY });
   dispSel.onchange = () => send({ type: 'selectDisplay', id: Number(dispSel.value) });
   qualSel.onchange = () => send({ type: 'quality', value: qualSel.value });
-  privBtn.onclick = () => send({ type: 'togglePrivacy' });
+  privBtn.onclick = () => send({ type: disconnectSeconds > 0 ? 'cancelDisconnect' : 'togglePrivacy' });
+  window.addEventListener('keydown', e => {
+    if (!authed || disconnectSeconds <= 0) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    send({ type: 'cancelDisconnect' });
+  }, true);
   $('exitBtn').onclick = () => { if (ws) ws.close(); };
 
   function currentMods() {

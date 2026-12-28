@@ -59,6 +59,7 @@ enum ThemeEmblem {
         case .classic: return
         case .onePiece: drawStrawHat(in: context, lit: lit)
         case .naruto: drawHeadband(in: context, lit: lit)
+        case .titan: ScoutInsignia.draw(in: context, lit: lit)
         }
         if lit || privacy { drawStateBadge(in: context, privacy: privacy) }
     }
@@ -205,6 +206,8 @@ enum ThemeEmblem {
             c.setLineWidth(lit ? 9.5 : 6.5)
             c.strokePath()
             if lit { c.fillEllipse(in: CGRect(x: 80, y: 74, width: 12, height: 12)) }
+        case .titan:
+            ScoutInsignia.drawMenuGlyph(in: c, lit: lit)
         }
     }
 }

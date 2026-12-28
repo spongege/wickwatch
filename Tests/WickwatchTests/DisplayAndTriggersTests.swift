@@ -98,6 +98,11 @@ private final class MockDisplayBackend: DisplayBackend {
     }
 }
 
+private let confirmImmediately: ConfirmDisconnect = { _, _, tick, _ in
+    tick(5)
+    return true
+}
+
 @MainActor
 struct DisplayAndTriggersTests {
     @Test func privacyBlackoutCreatesVirtualDisplayDisconnectsPhysicalAndRestoresBrightness() async throws {
@@ -105,10 +110,10 @@ struct DisplayAndTriggersTests {
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
         let backend = MockDisplayBackend()
-        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0)
+        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0, confirmDisconnect: confirmImmediately)
 
         // Single physical screen cannot be soft-disconnected without virtual display.
-        #expect(!controller.setPhysicalDisplay(1, connected: false))
+        #expect(!(await controller.setPhysicalDisplay(1, connected: false)))
         #expect(backend.activeIDs.contains(1))
 
         // Privacy blackout creates virtual screen, dims & disconnects physical display, persists recovery state.
@@ -144,7 +149,7 @@ struct DisplayAndTriggersTests {
         let center = NotificationCenter()
         let controller = DisplayController(prefs: prefs, backend: backend,
                                            lockNotificationCenter: center,
-                                           virtualReadyAttempts: 1, virtualPollMillis: 0)
+                                           virtualReadyAttempts: 1, virtualPollMillis: 0, confirmDisconnect: confirmImmediately)
         defer { controller.stop() }
         controller.start()
         #expect(controller.restoreOnLock)
@@ -160,10 +165,11 @@ struct DisplayAndTriggersTests {
         #expect(backend.activeIDs.contains(1) && backend.activeVirtualID == nil)
 
         // When disabled, lock notifications leave the physical display disconnected.
+        center.post(name: Notification.Name("com.apple.screenIsUnlocked"), object: nil)
         controller.restoreOnLock = false
         #expect(DisplayController(prefs: prefs, backend: backend).restoreOnLock == false)
         #expect(await controller.enablePrivacyBlackout())
-        controller.handleScreenLockEvent()
+        controller.handleScreenLockEvent(locked: true)
         #expect(controller.privacyActive && !backend.activeIDs.contains(1))
 
         // Re-enabling restores on unlock event too.
@@ -181,7 +187,7 @@ struct DisplayAndTriggersTests {
         defer { prefs.removePersistentDomain(forName: domain) }
         let backend = MockDisplayBackend()
         backend.virtualComesOnline = false
-        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0)
+        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0, confirmDisconnect: confirmImmediately)
 
         #expect(!(await controller.enablePrivacyBlackout()))
         #expect(!controller.privacyActive && !controller.hasDisconnectedDisplays)
@@ -216,13 +222,13 @@ struct DisplayAndTriggersTests {
         let backend = MockDisplayBackend()
         backend.physicalIDs = [1, 2]
         backend.activeIDs = [1, 2]
-        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0)
+        let controller = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0, confirmDisconnect: confirmImmediately)
 
         // With 2 displays active, built-in display 1 can be soft-disconnected individually.
-        #expect(controller.setPhysicalDisplay(1, connected: false))
+        #expect(await controller.setPhysicalDisplay(1, connected: false))
         #expect(!backend.activeIDs.contains(1) && backend.activeIDs.contains(2))
         // Cannot also disconnect display 2 (would leave 0 active displays).
-        #expect(!controller.setPhysicalDisplay(2, connected: false))
+        #expect(!(await controller.setPhysicalDisplay(2, connected: false)))
         #expect(backend.activeIDs.contains(2))
 
         // Standalone virtual display can be toggled and cleans up safely.
@@ -235,6 +241,86 @@ struct DisplayAndTriggersTests {
 
         #expect(await controller.sleepDisplaysNow())
         #expect(backend.sleepCalls == 1)
+    }
+
+    @Test func countdownCancellationAndLockDuringVirtualHandoffLeaveThePhysicalScreenOn() async throws {
+        let domain = "Wickwatch.display.countdown." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        let backend = MockDisplayBackend()
+        backend.physicalIDs = [1, 2]
+        backend.activeIDs = [1, 2]
+        var cancel: (() -> Void)?
+        let controller = DisplayController(prefs: prefs, backend: backend, confirmDisconnect: { _, _, tick, onCancel in
+            tick(5)
+            cancel = onCancel
+            do { try await Task.sleep(for: .seconds(20)); return true } catch { return false }
+        })
+        defer { controller.stop() }
+        let first = Task { await controller.setPhysicalDisplay(1, connected: false) }
+        for _ in 0..<100 where cancel == nil { await Task.yield() }
+        #expect(controller.disconnectSeconds == 5 && backend.activeVirtualID == nil)
+        #expect(!(await controller.enablePrivacyBlackout()))
+        let cancelRequest = try #require(cancel)
+        cancelRequest()
+        #expect(!(await first.value))
+        #expect(controller.disconnectSeconds == nil && backend.activeIDs == [1, 2] && backend.brightness[1] == 0.75)
+
+        let center = NotificationCenter()
+        backend.virtualComesOnline = false
+        let other = DisplayController(prefs: prefs, backend: backend, lockNotificationCenter: center,
+                                      virtualReadyAttempts: 100, virtualPollMillis: 10, confirmDisconnect: confirmImmediately)
+        other.start()
+        defer { other.stop() }
+        let second = Task { await other.enablePrivacyBlackout() }
+        for _ in 0..<100 where backend.activeVirtualID == nil { await Task.yield() }
+        #expect(backend.activeVirtualID != nil)
+        center.post(name: Notification.Name("com.apple.screenIsLocked"), object: nil)
+        #expect(!(await second.value))
+        #expect(backend.activeIDs == [1, 2] && backend.activeVirtualID == nil && !other.hasDisconnectedDisplays)
+        #expect(!(await other.enablePrivacyBlackout()))
+    }
+
+    @Test func authenticatedBrowserCanCancelTheSharedLocalDisconnectCountdown() async throws {
+        let domain = "Wickwatch.display.web-countdown." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        let backend = MockDisplayBackend()
+        let displays = DisplayController(prefs: prefs, backend: backend, confirmDisconnect: { _, _, tick, _ in
+            tick(5)
+            do { try await Task.sleep(for: .seconds(15)); return true } catch { return false }
+        })
+        let server = WebRemoteController(prefs: prefs, displayControl: displays, skipCaptureForTesting: true)
+        defer { server.stop(); displays.stop() }
+        server.start(preferredPort: 0)
+        for _ in 0..<80 where server.boundPort == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        let address = try #require(URL(string: "ws://127.0.0.1:\(server.boundPort)/ws"))
+        let client = URLSession.shared.webSocketTask(with: address)
+        client.resume()
+        defer { client.cancel(with: .normalClosure, reason: nil) }
+        func receive() async throws -> [String: Any] {
+            guard case let .string(string) = try await client.receive(),
+                  let message = try JSONSerialization.jsonObject(with: Data(string.utf8)) as? [String: Any] else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            return message
+        }
+        try await client.send(.string("{\"type\":\"auth\",\"pin\":\"\(server.pin)\"}"))
+        let auth = try await receive()
+        #expect(auth["type"] as? String == "auth_ok")
+        for cancellation in [#"{"type":"cancelDisconnect"}"#, #"{"type":"key","key":"Escape"}"#] {
+            try await client.send(.string(#"{"type":"togglePrivacy"}"#))
+            for _ in 0..<80 where displays.disconnectSeconds == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(displays.disconnectSeconds == 5)
+            let start = try await receive()
+            #expect(start["type"] as? String == "disconnectCountdown" && start["seconds"] as? Int == 5)
+            try await client.send(.string(cancellation))
+            for _ in 0..<80 where displays.disconnectSeconds != nil { try await Task.sleep(for: .milliseconds(10)) }
+            try #require(displays.disconnectSeconds == nil)
+            let end = try await receive()
+            #expect(end["type"] as? String == "disconnectCountdown" && end["seconds"] as? Int == 0)
+            #expect(!displays.hasDisconnectedDisplays && backend.brightness[1] == 0.75)
+        }
     }
 
     @Test func smartTriggersActivateHoldRespectProtectionAndEndOnUnplug() throws {
@@ -319,7 +405,7 @@ struct DisplayAndTriggersTests {
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
         let backend = MockDisplayBackend()
-        let displayControl = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0)
+        let displayControl = DisplayController(prefs: prefs, backend: backend, virtualReadyAttempts: 1, virtualPollMillis: 0, confirmDisconnect: confirmImmediately)
         let model = LampState(prefs: prefs)
         defer { model.stop() }
         let presenter = SessionMenu(model: model, displayControl: displayControl) {}

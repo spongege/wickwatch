@@ -97,7 +97,7 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--seconds", type=int, default=60, help="sample time per scenario")
     parser.add_argument("--scenario", choices=["idle", "activity", "presence"], action="append")
-    parser.add_argument("--theme", choices=["classic", "onePiece", "naruto"], action="append",
+    parser.add_argument("--theme", choices=["classic", "onePiece", "naruto", "titan"], action="append",
                         help="theme to measure, repeat to compare themes (default: classic)")
     args = parser.parse_args()
     if platform.system() != "Darwin" or args.seconds < 1:

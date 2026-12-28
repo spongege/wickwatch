@@ -8,6 +8,17 @@ struct WatchedApp: Codable, Identifiable, Equatable, Hashable {
     var id: String { bundleID }
 }
 
+/// An instance, rather than a bundle preference: reopening the same app must not renew a one-off watch.
+struct RunningAppChoice: Identifiable, Equatable {
+    let pid: pid_t
+    let launchedAt: Date?
+    let name: String
+
+    var id: pid_t { pid }
+
+    func matches(_ other: Self) -> Bool { pid == other.pid && launchedAt == other.launchedAt }
+}
+
 private final class PowerCallbackBox {
     weak var owner: SmartTriggerMonitor?
 }
@@ -30,9 +41,19 @@ final class SmartTriggerMonitor: ObservableObject {
         static let endManualOnUnplug = "smartTrigger.endManualOnUnplug"
     }
 
+    private struct ActiveSources: Equatable {
+        var apps: [String] = []
+        var oneOff: RunningAppChoice?
+        var ac = false
+    }
+
+    // A preference's didSet already sees its new value. Compare against the
+    // previous evaluation so a rule edit and a hardware event behave the same.
+    private var lastSources = ActiveSources()
     let prefs: UserDefaults
     private let readACPower: @MainActor () -> Bool
     private let readRunningBundleIDs: @MainActor () -> Set<String>
+    private let readRunningApps: @MainActor () -> [RunningAppChoice]
     private var running = false
     private var launchObserver: NSObjectProtocol?
     private var terminateObserver: NSObjectProtocol?
@@ -40,6 +61,7 @@ final class SmartTriggerMonitor: ObservableObject {
     private let callbackBox = PowerCallbackBox()
 
     @Published private(set) var watchedApps: [WatchedApp] = []
+    @Published private(set) var followedApp: RunningAppChoice?
     @Published private(set) var activeAppNames: [String] = []
     @Published private(set) var isOnACPower = true
 
@@ -64,25 +86,30 @@ final class SmartTriggerMonitor: ObservableObject {
     var onUnplugged: (() -> Void)?
 
     var isTriggered: Bool {
-        !activeAppNames.isEmpty || (keepAwakeOnAC && isOnACPower)
+        followedApp != nil || !activeAppNames.isEmpty || (keepAwakeOnAC && isOnACPower)
     }
 
-    var triggerSummary: String {
+    var triggerSummary: String { activeReasons.joined(separator: " · ") }
+
+    var activeReasons: [String] {
         var parts = activeAppNames
+        if let followedApp { parts.append(tr("This run: ", "仅本次：") + followedApp.name) }
         if keepAwakeOnAC && isOnACPower {
             parts.append(tr("AC power", "已接通电源"))
         }
-        return parts.joined(separator: " · ")
+        return parts
     }
 
     init(
         prefs: UserDefaults = .standard,
         readACPower: (@MainActor () -> Bool)? = nil,
-        readRunningBundleIDs: (@MainActor () -> Set<String>)? = nil
+        readRunningBundleIDs: (@MainActor () -> Set<String>)? = nil,
+        readRunningApps: (@MainActor () -> [RunningAppChoice])? = nil
     ) {
         self.prefs = prefs
         self.readACPower = readACPower ?? { SmartTriggerMonitor.systemIsOnACPower() }
         self.readRunningBundleIDs = readRunningBundleIDs ?? { SmartTriggerMonitor.systemRunningBundleIDs() }
+        self.readRunningApps = readRunningApps ?? { SmartTriggerMonitor.systemRunningApps() }
         keepAwakeOnAC = prefs.bool(forKey: Key.keepAwakeOnAC)
         endManualOnUnplug = prefs.bool(forKey: Key.endManualOnUnplug)
         if let data = prefs.data(forKey: Key.watchedApps),
@@ -90,7 +117,6 @@ final class SmartTriggerMonitor: ObservableObject {
             watchedApps = decoded
         }
         callbackBox.owner = self
-        isOnACPower = self.readACPower()
         evaluate(notify: false)
     }
 
@@ -111,6 +137,27 @@ final class SmartTriggerMonitor: ObservableObject {
         running = false
         removeWorkspaceObservers()
         removePowerObserver()
+        if followedApp != nil { followedApp = nil }
+    }
+
+    func runningAppsForFollowing() -> [RunningAppChoice] {
+        readRunningApps().sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func followOnce(_ choice: RunningAppChoice) {
+        guard followedApp?.matches(choice) != true,
+              readRunningApps().contains(where: { $0.matches(choice) }) else { return }
+        followedApp = choice
+        reconcileObservers()
+        // Catch exits in the interval between showing the picker and installing the observer.
+        evaluate()
+    }
+
+    func endFollowingOnce() {
+        guard followedApp != nil else { return }
+        followedApp = nil
+        reconcileObservers()
+        evaluate()
     }
 
     func addWatchedApp(_ app: WatchedApp) {
@@ -151,19 +198,13 @@ final class SmartTriggerMonitor: ObservableObject {
         return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    func powerSourceDidChange() {
-        let previousAC = isOnACPower
-        let currentAC = readACPower()
-        isOnACPower = currentAC
-        if previousAC && !currentAC && endManualOnUnplug {
-            onUnplugged?()
-        }
-        evaluate()
-    }
+    func powerSourceDidChange() { evaluate() }
 
     func evaluate(notify: Bool = true) {
-        let wasTriggered = isTriggered
-        let oldSummary = triggerSummary
+        if let followedApp, !readRunningApps().contains(where: { $0.matches(followedApp) }) {
+            self.followedApp = nil
+            reconcileObservers()
+        }
         if watchedApps.isEmpty {
             if !activeAppNames.isEmpty { activeAppNames = [] }
         } else {
@@ -172,10 +213,13 @@ final class SmartTriggerMonitor: ObservableObject {
             if activeAppNames != matched { activeAppNames = matched }
         }
         let acNow = readACPower()
+        let endOnUnplug = isOnACPower && !acNow && endManualOnUnplug
         if isOnACPower != acNow { isOnACPower = acNow }
-        if notify && (wasTriggered != isTriggered || oldSummary != triggerSummary) {
-            onTriggerChanged?()
-        }
+        let sources = ActiveSources(apps: activeAppNames, oneOff: followedApp, ac: keepAwakeOnAC && acNow)
+        let changed = sources != lastSources
+        if changed { lastSources = sources }
+        if notify && endOnUnplug { onUnplugged?() }
+        if notify && changed { onTriggerChanged?() }
     }
 
     private func saveWatchedApps() {
@@ -186,7 +230,7 @@ final class SmartTriggerMonitor: ObservableObject {
 
     private func reconcileObservers() {
         guard running else { return }
-        if watchedApps.isEmpty {
+        if watchedApps.isEmpty && followedApp == nil {
             removeWorkspaceObservers()
         } else if launchObserver == nil {
             let center = NSWorkspace.shared.notificationCenter
@@ -235,6 +279,15 @@ final class SmartTriggerMonitor: ObservableObject {
         let type = IOPSGetProvidingPowerSourceType(info)?.takeRetainedValue() as String?
         if let type { return type == kIOPMACPowerKey }
         return true
+    }
+
+    private static func systemRunningApps() -> [RunningAppChoice] {
+        let selfID = Bundle.main.bundleIdentifier
+        return NSWorkspace.shared.runningApplications.compactMap { app in
+            guard app.activationPolicy == .regular, !app.isTerminated,
+                  let id = app.bundleIdentifier, id != selfID else { return nil }
+            return RunningAppChoice(pid: app.processIdentifier, launchedAt: app.launchDate, name: app.localizedName ?? id)
+        }
     }
 
     static func systemRunningBundleIDs() -> Set<String> {
