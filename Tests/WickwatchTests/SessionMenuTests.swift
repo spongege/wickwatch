@@ -4,6 +4,86 @@ import Testing
 
 @MainActor
 struct SessionMenuTests {
+    @Test func menuThemesKeepNativeActionsAndDistinctTemplateGlyphs() throws {
+        _ = NSApplication.shared
+        let domain = "Wickwatch.menu.themes." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        let model = LampState(prefs: prefs)
+        defer { model.stop() }
+        let general = GeneralSettingsModel(prefs: prefs)
+        let presenter = SessionMenu(model: model, general: general) {}
+        let menu = presenter.menu
+        let header = try #require(menu.items.first)
+        let originalActions = menu.items.map(\.action)
+        var glyphs = Set<Data>()
+        for selected in WickwatchTheme.allCases {
+            general.theme = selected
+            presenter.menuNeedsUpdate(menu)
+            #expect((header.image == nil) == (selected == .classic))
+            #expect(menu.items.map(\.action) == originalActions)
+            #expect(presenter.countdownTimer == nil)
+            for lit in [false, true] {
+                let image = menuGlyph(lit: lit, theme: selected)
+                #expect(image.isTemplate && image.size == NSSize(width: 20, height: 18))
+                let tiff = try #require(image.tiffRepresentation)
+                let bitmap = try #require(NSBitmapImageRep(data: tiff))
+                var mask = Data()
+                for y in 0..<bitmap.pixelsHigh {
+                    for x in 0..<bitmap.pixelsWide {
+                        mask.append((bitmap.colorAt(x: x, y: y)?.alphaComponent ?? 0) > 0.5 ? 1 : 0)
+                    }
+                }
+                #expect(mask.contains(1) && glyphs.insert(mask).inserted)
+            }
+        }
+        general.theme = .classic
+        presenter.menuNeedsUpdate(menu)
+        #expect(header.image == nil)
+    }
+
+    @Test func choosingThemesUpdatesSettingsAndOpenMenuWithoutRestartingTheSession() throws {
+        _ = NSApplication.shared
+        let domain = "Wickwatch.menu.theme-selection." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        prefs.set(WickwatchTheme.naruto.rawValue, forKey: WickwatchTheme.preference)
+        let general = GeneralSettingsModel(prefs: prefs)
+        var applied = [WickwatchTheme]()
+        general.onThemeChange = { applied.append($0) }
+        let model = LampState(prefs: prefs)
+        defer { model.stop() }
+        let presenter = SessionMenu(model: model, general: general) {}
+        let menu = presenter.menu
+        let choices = try #require(menu.item(withTitle: tr("Interface theme", "界面主题"))?.submenu)
+        let expectedTitles = WickwatchTheme.allCases.map(\.title)
+        #expect(choices.items.map(\.title) == expectedTitles)
+        #expect(choices.items.allSatisfy { $0.image?.isTemplate == true && $0.isEnabled })
+        func checkedTitles() -> [String] { choices.items.filter { $0.state == .on }.map(\.title) }
+        #expect(checkedTitles() == [WickwatchTheme.naruto.title])
+        model.start(minutes: 30, delayed: false)
+        let deadline = try #require(model.end)
+        presenter.menuNeedsUpdate(menu)
+        presenter.menuWillOpen(menu)
+        let timer = try #require(presenter.countdownTimer)
+        for selected in WickwatchTheme.allCases {
+            let item = try #require(choices.item(withTitle: selected.title))
+            choices.performActionForItem(at: choices.index(of: item))
+            #expect(general.theme == selected && WickwatchTheme.load(from: prefs) == selected)
+            #expect(checkedTitles() == [selected.title])
+            #expect(presenter.countdownTimer === timer && model.end == deadline)
+        }
+        #expect(applied == WickwatchTheme.allCases)
+        general.theme = .onePiece
+        #expect(checkedTitles() == [WickwatchTheme.onePiece.title])
+        #expect(presenter.countdownTimer === timer && timer.isValid && model.end == deadline)
+        presenter.menuDidClose(menu)
+        #expect(!timer.isValid && presenter.countdownTimer == nil)
+        general.theme = .classic
+        presenter.menuNeedsUpdate(menu)
+        #expect(checkedTitles() == [WickwatchTheme.classic.title])
+    }
+
     @Test func formatsCountdownAtMinuteAndHourBoundaries() {
         let fixtures: [(TimeInterval, String)] = [
             (-0.2, "00:00"), (0, "00:00"), (0.2, "00:01"), (59.1, "01:00"),

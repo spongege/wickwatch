@@ -6,6 +6,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     let menu = NSMenu(title: "Wickwatch")
     private let model: LampState
     private let displayControl: DisplayController
+    private let general: GeneralSettingsModel
     private let openControls: () -> Void
     private let status = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private let manual = NSMenuItem(title: "", action: #selector(toggleManual), keyEquivalent: "")
@@ -19,14 +20,20 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private let agents = NSMenuItem(title: tr("Agent watch", "Agent 守候"), action: #selector(toggleAgents), keyEquivalent: "")
     private let display = NSMenuItem(title: tr("Keep display on", "保持屏幕常亮"), action: #selector(toggleDisplay), keyEquivalent: "")
     private let companion = NSMenuItem(title: tr("Desktop lantern", "桌面提灯"), action: #selector(toggleLantern), keyEquivalent: "")
+    private let themeMenu = NSMenu(title: tr("Interface theme", "界面主题"))
     private var observation: AnyCancellable?
     private var displayObservation: AnyCancellable?
+    private var themeObservation: AnyCancellable?
     private var pendingRefresh: Task<Void, Never>?
     private(set) var countdownTimer: Timer?
+    private var drawnTheme: WickwatchTheme?
+    private var drawnActiveState: Bool?
 
-    init(model: LampState, displayControl: DisplayController? = nil, openControls: @escaping () -> Void) {
+    init(model: LampState, displayControl: DisplayController? = nil,
+         general: GeneralSettingsModel? = nil, openControls: @escaping () -> Void) {
         self.model = model
         self.displayControl = displayControl ?? DisplayController(prefs: model.prefs)
+        self.general = general ?? GeneralSettingsModel(prefs: model.prefs)
         self.openControls = openControls
         super.init()
         menu.delegate = self
@@ -64,6 +71,15 @@ final class SessionMenu: NSObject, NSMenuDelegate {
             menu.addItem(item)
         }
         menu.addItem(.separator())
+        themeMenu.autoenablesItems = false
+        for theme in WickwatchTheme.allCases {
+            let item = themeMenu.addItem(withTitle: theme.title, action: #selector(selectTheme(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = theme.rawValue
+            item.image = menuGlyph(lit: false, theme: theme)
+            item.state = self.general.theme == theme ? .on : .off
+        }
+        menu.addItem(withTitle: themeMenu.title, action: nil, keyEquivalent: "").submenu = themeMenu
         menu.addItem(withTitle: tr("Open controls…", "打开控制面板…"),
                      action: #selector(showControls), keyEquivalent: "").target = self
         menu.addItem(withTitle: tr("Quit Wickwatch", "退出 Wickwatch"),
@@ -86,12 +102,14 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         }
         observation = model.objectWillChange.sink { _ in scheduleCoalesced() }
         displayObservation = displayControl.objectWillChange.sink { _ in scheduleCoalesced() }
+        themeObservation = general.$theme.sink { [weak self] selected in self?.refreshImages(for: selected) }
         scheduleCountdown()
     }
 
     func menuDidClose(_ menu: NSMenu) {
         observation = nil
         displayObservation = nil
+        themeObservation = nil
         pendingRefresh?.cancel()
         pendingRefresh = nil
         countdownTimer?.invalidate()
@@ -99,6 +117,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     }
 
     private func refresh() {
+        refreshImages(for: general.theme)
         let now = Date()
         var title: String
         if !model.error.isEmpty {
@@ -169,6 +188,31 @@ final class SessionMenu: NSObject, NSMenuDelegate {
         scheduleCountdown()
     }
 
+    private func refreshImages(for selected: WickwatchTheme) {
+        if selected != drawnTheme {
+            for item in themeMenu.items {
+                setChecked(item, (item.representedObject as? String) == selected.rawValue)
+            }
+            let voyage = selected == .onePiece
+            let symbols: [(NSMenuItem, String)] = [
+                (manual, voyage ? "sailboat" : "flame"),
+                (durationMenuItem, "hourglass"),
+                (privacyDisplay, "display.2"), (sleepDisplay, "moon.zzz"),
+                (agents, voyage ? "safari" : "scope"),
+                (display, "sun.max")
+            ]
+            for (item, symbol) in symbols {
+                item.image = selected == .classic ? nil : NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
+            }
+            companion.image = selected == .classic ? nil : menuGlyph(lit: false, theme: selected)
+        }
+        if selected != drawnTheme || model.active != drawnActiveState {
+            status.image = selected == .classic ? nil : menuGlyph(lit: model.active, theme: selected)
+            drawnTheme = selected
+            drawnActiveState = model.active
+        }
+    }
+
     private func setChecked(_ item: NSMenuItem, _ checked: Bool) {
         let state: NSControl.StateValue = checked ? .on : .off
         if item.state != state { item.state = state }
@@ -205,6 +249,11 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     @objc private func selectDurationPreset(_ sender: NSMenuItem) {
         guard let preset = SessionLength(rawValue: sender.tag) else { return }
         model.activateOrSwitchDuration(preset)
+    }
+    @objc private func selectTheme(_ sender: NSMenuItem) {
+        guard let raw = sender.representedObject as? String, let selected = WickwatchTheme(rawValue: raw) else { return }
+        general.theme = selected
+        refreshImages(for: selected)
     }
     @objc private func extendQuarterHour() { model.extend(by: 15) }
     @objc private func extendHalfHour() { model.extend(by: 30) }

@@ -11,6 +11,7 @@ final class LampPanel: NSPanel {
     var showContextMenu: ((NSEvent, NSView) -> Void)?
     private let model: LampState
     private let displayControl: DisplayController
+    private var theme: WickwatchTheme
     private var toolbarPanel: NSPanel?
     private var overLamp = false
     private var overToolbar = false
@@ -25,9 +26,10 @@ final class LampPanel: NSPanel {
     private var showingMenu = false
     private var showingControls = false
 
-    init(model: LampState, displayControl: DisplayController) {
+    init(model: LampState, displayControl: DisplayController, theme: WickwatchTheme = .classic) {
         self.model = model
         self.displayControl = displayControl
+        self.theme = theme
         prefs = model.prefs
         let points = LanternSize.savedPoints(in: model.prefs)
         let dimensions = CGSize(width: points, height: points)
@@ -41,9 +43,7 @@ final class LampPanel: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
-        let lamp = HoverHostingView(rootView: DeskLamp(model: model, displayControl: displayControl, edge: nil) { [weak self] in
-            self?.openControls?()
-        })
+        let lamp = HoverHostingView(rootView: lampContent)
         lamp.sizingOptions = []
         lamp.hoverChanged = { [weak self] inside in self?.setLampHover(inside) }
         contentView = lamp
@@ -113,9 +113,26 @@ final class LampPanel: NSPanel {
         // The tab is a smaller in-bounds window; hidden lamp pixels cannot intercept clicks
         // on an adjacent display. Reveal restores the exact square and the normal hit targets.
         setFrame(next, display: true)
-        host.rootView = DeskLamp(model: model, displayControl: displayControl, edge: value ? dockEdge : nil) { [weak self] in
+        host.rootView = lampContent
+    }
+
+    private var lampContent: DeskLamp {
+        DeskLamp(model: model, displayControl: displayControl, theme: theme, edge: tucked ? dockEdge : nil) { [weak self] in
             self?.openControls?()
         }
+    }
+
+    private var toolbarContent: LanternToolbar {
+        LanternToolbar(model: model, displayControl: displayControl, theme: theme) { [weak self] in
+            self?.openControls?()
+        }
+    }
+
+    func setTheme(_ selected: WickwatchTheme) {
+        guard theme != selected else { return }
+        theme = selected
+        (contentView as? HoverHostingView<DeskLamp>)?.rootView = lampContent
+        (toolbarPanel?.contentView as? HoverHostingView<LanternToolbar>)?.rootView = toolbarContent
     }
 
     func holdOpenForMenu(_ open: Bool) {
@@ -174,9 +191,7 @@ final class LampPanel: NSPanel {
         toolbarPanel.becomesKeyOnlyIfNeeded = true
         toolbarPanel.isReleasedWhenClosed = false
         toolbarPanel.collectionBehavior = collectionBehavior
-        let buttons = HoverHostingView(rootView: LanternToolbar(model: model, displayControl: displayControl) { [weak self] in
-            self?.openControls?()
-        })
+        let buttons = HoverHostingView(rootView: toolbarContent)
         buttons.sizingOptions = []
         buttons.hoverChanged = { [weak self] inside in
             self?.overToolbar = inside
@@ -341,18 +356,25 @@ private extension LampState {
 struct DeskLamp: View {
     @ObservedObject var model: LampState
     @ObservedObject var displayControl: DisplayController
+    let theme: WickwatchTheme
     let edge: LanternDockEdge?
+    @Environment(\.colorScheme) private var scheme
     let openControls: () -> Void
     var body: some View {
         Group {
             if let edge {
+                let palette = PanelPalette(theme: theme, scheme: scheme)
+                let shape = RoundedRectangle(cornerRadius: min(5, palette.controlRadius))
                 Image(systemName: edge == .left ? "chevron.right" : "chevron.left")
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(displayControl.hasDisconnectedDisplays ? Color.indigo : (model.active ? Color.orange : Color.primary))
+                    .foregroundStyle(displayControl.hasDisconnectedDisplays ? Color.indigo :
+                                        (theme == .classic ? (model.active ? Color.orange : Color.primary) : palette.accent))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 5))
+                    .background {
+                        if theme == .classic { shape.fill(.regularMaterial) } else { shape.fill(palette.chrome) }
+                    }
             } else {
-                Lantern(lit: model.active, privacy: displayControl.hasDisconnectedDisplays)
+                Lantern(lit: model.active, privacy: displayControl.hasDisconnectedDisplays, theme: theme)
             }
         }
         .overlay(alignment: .bottomTrailing) {
@@ -377,8 +399,12 @@ struct DeskLamp: View {
 }
 
 @MainActor
-func menuGlyph(lit: Bool) -> NSImage {
+func menuGlyph(lit: Bool, theme: WickwatchTheme = .classic) -> NSImage {
     let image = NSImage(size: .init(width: 20, height: 18), flipped: true) { _ in
+        if theme != .classic, let context = NSGraphicsContext.current?.cgContext {
+            ThemeEmblem.drawMenuGlyph(in: context, theme: theme, lit: lit)
+            return true
+        }
         NSColor.black.setStroke()
         let path = NSBezierPath()
         path.lineWidth = 1.5
@@ -473,11 +499,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
     private lazy var form = PanelInputs(prefs: model.prefs)
-    private lazy var sessionMenu = SessionMenu(model: model, displayControl: displayControl) { [weak self] in
+    private lazy var sessionMenu = SessionMenu(model: model, displayControl: displayControl, general: general) { [weak self] in
         self?.showControls(fromLantern: false, toggle: false)
     }
     var previewPath: String?
     private var shownState: Bool?
+    private var shownTheme: WickwatchTheme?
 
     private struct IconPress {
         let began: TimeInterval
@@ -506,6 +533,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         model.appearanceChanged = { [weak self] in self?.syncStatus() }
         model.onSessionEnded = { [weak self] in self?.displayControl.handleSessionEnded() }
         displayControl.onStateChanged = { [weak self] in self?.syncStatus() }
+        general.onThemeChange = { [weak self] selected in
+            guard let self else { return }
+            lantern?.setTheme(selected)
+            webRemote.setTheme(selected)
+            syncStatus()
+        }
         syncLantern()
         hotCorners = HotCornerMonitor(prefs: model.prefs) { [weak self] action in
             guard let self else { return }
@@ -577,7 +610,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func syncLantern() {
         if model.companion {
             if lantern == nil {
-                let lamp = LampPanel(model: model, displayControl: displayControl)
+                let lamp = LampPanel(model: model, displayControl: displayControl, theme: general.theme)
                 if panel?.isVisible == true { lamp.holdOpenForControls(true) }
                 lamp.onPress = { [weak self] time in
                     guard let self else { return }
@@ -610,9 +643,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func syncStatus() {
-        if shownState != model.active {
+        if shownState != model.active || shownTheme != general.theme {
             shownState = model.active
-            item.button?.image = menuGlyph(lit: model.active)
+            shownTheme = general.theme
+            item.button?.image = menuGlyph(lit: model.active, theme: general.theme)
         }
         let marker: String
         var nextMenuTick: Date?
@@ -855,28 +889,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard button.title.isEmpty, menuCountdownTimer == nil else { return false }
 
         // Drive both entry points with local AppKit events, never global input.
-        func tracks(_ activate: () -> Void) -> Bool {
-            var observedActiveMenu = false
+        let originalTheme = general.theme
+        let sessionDeadline = model.end
+        defer { general.theme = originalTheme }
+        func tracks(selecting selected: WickwatchTheme, _ activate: () -> Void) -> Bool {
+            var appliedSelection = false
             let dismiss = Timer(timeInterval: 0.18, repeats: false) { _ in
                 MainActor.assumeIsolated {
-                    observedActiveMenu = self.sessionMenu.countdownTimer != nil
-                    self.sessionMenu.menu.cancelTracking()
+                    let root = self.sessionMenu.menu
+                    defer { root.cancelTracking() }
+                    guard self.sessionMenu.countdownTimer?.isValid == true,
+                          let choices = root.item(withTitle: tr("Interface theme", "界面主题"))?.submenu,
+                          let target = choices.item(withTitle: selected.title) else { return }
+                    choices.performActionForItem(at: choices.index(of: target))
+                    appliedSelection = self.general.theme == selected && self.model.active
+                        && self.model.hold == .manual && self.model.end == sessionDeadline
+                        && WickwatchTheme.load(from: self.model.prefs) == selected
+                        && choices.items.filter { $0.state == .on }.map(\.title) == [selected.title]
                 }
             }
             RunLoop.main.add(dismiss, forMode: .common)
             RunLoop.main.add(dismiss, forMode: .eventTracking)
             defer { dismiss.invalidate() }
             activate()
-            return observedActiveMenu && sessionMenu.countdownTimer == nil
+            return appliedSelection && sessionMenu.countdownTimer == nil
         }
         guard let lampRight = checkMouse(.rightMouseDown, lamp), let lampControl = checkMouse(.leftMouseDown, lamp, .control),
               let lampUp = checkMouse(.leftMouseUp, lamp),
               let statusRight = checkMouse(.rightMouseUp, buttonWindow), let statusControl = checkMouse(.leftMouseUp, buttonWindow, .control) else { return false }
-        guard tracks({ lamp.sendEvent(lampRight) }), tracks({ lamp.sendEvent(lampControl) }) else { return false }
+        for theme in WickwatchTheme.allCases {
+            guard tracks(selecting: theme, { lamp.sendEvent(lampRight) }) else { return false }
+        }
+        guard tracks(selecting: originalTheme, { lamp.sendEvent(lampControl) }) else { return false }
         lamp.sendEvent(lampUp)
-        guard panel == nil, lamp.frame == initialFrame,
-              tracks({ handleStatusButton(button, event: statusRight) }),
-              tracks({ handleStatusButton(button, event: statusControl) }),
+        guard panel == nil, lamp.frame == initialFrame else { return false }
+        for theme in WickwatchTheme.allCases {
+            guard tracks(selecting: theme, { handleStatusButton(button, event: statusRight) }) else { return false }
+        }
+        guard tracks(selecting: originalTheme, { handleStatusButton(button, event: statusControl) }),
               panel == nil, sessionMenu.countdownTimer == nil else { return false }
         func clickLamp() {
             guard let down = checkMouse(.leftMouseDown, lamp), let up = checkMouse(.leftMouseUp, lamp) else { return }
@@ -981,6 +1031,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    private func checkThemePages(in window: ControlsWindow) async throws {
+        let originalTheme = general.theme
+        let originalAppearance = general.appearance
+        let output = ProcessInfo.processInfo.environment["WICKWATCH_UI_SNAPSHOTS"].map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        defer {
+            general.theme = originalTheme
+            general.setAppearance(originalAppearance)
+        }
+        for appearance in [InterfaceAppearance.light, .dark] {
+            general.setAppearance(appearance)
+            for theme in WickwatchTheme.allCases {
+                general.theme = theme
+                for page in PanelPage.allCases {
+                    let digit = String(page.rawValue)
+                    guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
+                                                       windowNumber: window.windowNumber, context: nil, characters: digit,
+                                                       charactersIgnoringModifiers: digit, isARepeat: false, keyCode: 0),
+                          window.performKeyEquivalent(with: event), form.page == page else {
+                        throw NSError(domain: "Wickwatch.UI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not show \(page) in \(theme) / \(appearance)"])
+                    }
+                    try await Task.sleep(for: .milliseconds(220))
+                    guard panel === window, model.active, general.theme == theme,
+                          let view = window.contentView, !view.bounds.isEmpty else {
+                        throw NSError(domain: "Wickwatch.UI", code: 1, userInfo: [NSLocalizedDescriptionKey: "Could not show \(page) in \(theme) / \(appearance)"])
+                    }
+                    view.layoutSubtreeIfNeeded()
+                    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    view.cacheDisplay(in: view.bounds, to: bitmap)
+                    var destinations: [URL] = []
+                    if let output {
+                        destinations.append(output.appendingPathComponent("\(theme.rawValue)-\(appearance.rawValue)-\(page).png"))
+                    }
+                    if theme == .classic, appearance == .light, page == .session, let previewPath {
+                        destinations.append(URL(fileURLWithPath: previewPath))
+                    }
+                    if !destinations.isEmpty {
+                        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+                            throw CocoaError(.fileWriteUnknown)
+                        }
+                        for url in destinations { try png.write(to: url) }
+                    }
+                }
+                print("UI check: \(theme.rawValue) / \(appearance.rawValue), five panel pages rendered with the session active")
+            }
+        }
+    }
+
     private func checkInterface() async {
         guard panel == nil else { print("UI check failed: controls visible on launch"); exit(1) }
         guard await checkDocking() else { print("UI check failed: outside-edge docking, reveal, restart or menu lifetime"); exit(1) }
@@ -993,32 +1094,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             print("UI check failed: live lantern size, toolbar placement, visibility, menu icon, reopen or session continuity")
             exit(1)
         }
-        for page in [PanelPage.display, .agents, .connect, .shortcuts, .session] {
-            let digit = String(page.rawValue)
-            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0,
-                                               windowNumber: window.windowNumber, context: nil, characters: digit,
-                                               charactersIgnoringModifiers: digit, isARepeat: false, keyCode: 0),
-                  window.performKeyEquivalent(with: event), form.page == page else {
-                print("UI check failed: Command-\(digit)")
-                exit(1)
-            }
-            try? await Task.sleep(for: .milliseconds(180))
-            guard let view = window.contentView, view.bounds.width > 0, view.bounds.height > 0 else {
-                print("UI check failed: no content for \(page)")
-                exit(1)
-            }
-            view.layoutSubtreeIfNeeded()
-            guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                print("UI check failed: render \(page)")
-                exit(1)
-            }
-            view.cacheDisplay(in: view.bounds, to: bitmap)
-            if page == .session, let previewPath {
-                guard let png = bitmap.representation(using: .png, properties: [:]) else { exit(1) }
-                do { try png.write(to: URL(fileURLWithPath: previewPath)) }
-                catch { print("UI check failed: \(error)"); exit(1) }
-            }
-        }
+        do { try await checkThemePages(in: window) }
+        catch { print("UI check failed: \(error)"); exit(1) }
         form.page = .agents
         form.extra = "unsaved-ui-check"
         if let button = item.button, let itemWindow = button.window {

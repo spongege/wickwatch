@@ -141,6 +141,7 @@ extension Notification.Name {
 }
 
 struct ToolbarSettings: View {
+    @Environment(\.panelPalette) private var palette
     private let prefs: UserDefaults
     @ObservedObject var model: LampState
     @AppStorage private var placement: ToolbarPlacement
@@ -177,16 +178,19 @@ struct ToolbarSettings: View {
                             .monospacedDigit()
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 5)
-                            .background(selected ? Color.primary.opacity(0.14) : Color.primary.opacity(0.05),
-                                        in: RoundedRectangle(cornerRadius: 7))
+                            .foregroundStyle(selected && palette.theme != .classic ? palette.accent : Color.primary)
+                            .background(selected ? (palette.theme == .classic ? Color.primary.opacity(0.14) : palette.selection)
+                                                 : Color.primary.opacity(0.05),
+                                        in: RoundedRectangle(cornerRadius: palette.controlRadius))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 7)
-                                    .strokeBorder(selected ? Color.primary.opacity(0.35) : Color(nsColor: .separatorColor).opacity(0.6),
+                                RoundedRectangle(cornerRadius: palette.controlRadius)
+                                    .strokeBorder(selected && palette.theme != .classic ? palette.accent : palette.border,
                                                   lineWidth: 0.6)
                             }
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
             Slider(
@@ -256,17 +260,22 @@ extension LampState {
 struct LanternToolbar: View {
     @ObservedObject var model: LampState
     @ObservedObject var displayControl: DisplayController
+    let theme: WickwatchTheme
     let openPanel: () -> Void
+    @Environment(\.colorScheme) private var scheme
     @AppStorage private var placement: ToolbarPlacement
 
-    init(model: LampState, displayControl: DisplayController, openPanel: @escaping () -> Void) {
+    init(model: LampState, displayControl: DisplayController, theme: WickwatchTheme, openPanel: @escaping () -> Void) {
         self.model = model
         self.displayControl = displayControl
+        self.theme = theme
         self.openPanel = openPanel
         _placement = AppStorage(wrappedValue: .below, ToolbarPlacement.preference, store: model.prefs)
     }
 
     var body: some View {
+        let palette = PanelPalette(theme: theme, scheme: scheme)
+        let shape = RoundedRectangle(cornerRadius: theme == .classic ? 12 : palette.cardRadius)
         let layout = placement == .below ? AnyLayout(HStackLayout(spacing: 2)) : AnyLayout(VStackLayout(spacing: 2))
         layout {
             ToolbarAction("power", model.manual ? tr("End manual session", "结束手动守候") : tr("Start manual session", "开始手动守候"),
@@ -284,8 +293,11 @@ struct LanternToolbar: View {
             ToolbarAction("slider.horizontal.3", tr("Open controls", "打开控制面板"), perform: openPanel)
         }
         .padding(5)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
-        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5) }
+        .environment(\.panelPalette, palette)
+        .background {
+            if theme == .classic { shape.fill(.regularMaterial) } else { shape.fill(palette.chrome) }
+        }
+        .overlay { shape.strokeBorder(theme == .classic ? Color(nsColor: .separatorColor) : palette.border, lineWidth: 0.75) }
         .accessibilityElement(children: .contain)
     }
 }
@@ -297,6 +309,7 @@ private struct ToolbarAction: View {
     let perform: () -> Void
     @ViewState private var hovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.panelPalette) private var palette
 
     init(_ symbol: String, _ label: String, selected: Bool = false, perform: @escaping () -> Void) {
         self.symbol = symbol
@@ -306,13 +319,16 @@ private struct ToolbarAction: View {
     }
 
     var body: some View {
+        let ink = palette.theme == .classic ? Color.primary : palette.accent
+        let selection = palette.theme == .classic ? Color.accentColor.opacity(0.24) : palette.selection
         Button(action: perform) {
             Image(systemName: symbol).font(.system(size: 15, weight: .medium))
+                .foregroundStyle(ink)
                 .frame(width: 30, height: 30)
-                .background(selected ? Color.accentColor.opacity(0.24) : Color.primary.opacity(hovered ? 0.10 : 0),
-                            in: RoundedRectangle(cornerRadius: 7))
+                .background(selected ? selection : ink.opacity(hovered ? 0.10 : 0),
+                            in: RoundedRectangle(cornerRadius: palette.theme == .classic ? 7 : palette.controlRadius))
                 .overlay(alignment: .bottom) {
-                    if selected { Capsule().fill(.primary).frame(width: 8, height: 2).padding(.bottom, 3) }
+                    if selected { Capsule().fill(ink).frame(width: 8, height: 2).padding(.bottom, 3) }
                 }
                 .contentShape(Rectangle())
         }

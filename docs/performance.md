@@ -118,6 +118,26 @@ With built-in direct browser remote (`Network.framework` single-port HTTP/WebSoc
 - **RSS 中位数**：`41.39 MiB` · **物理内存中位数**：`17.97 MiB`（峰值 `18.99 MiB`）· **单核 CPU**：`0.013%` · **子进程 / TCP 监听**：`0 / 0`。
 - **测试**：13 组 `81/81` 全过（含真实回环 HTTP 与 RFC 6455 WebSocket 鉴权/编解码测试），零 Swift 编译告警。
 
+### v0.7.0 themes · 三种主题实测
+
+On the M3 Pro running macOS 27.3.1, each theme ran in a fresh process with the desktop companion visible, the panel closed and browser sharing off. After a five-second warm-up we sampled seven times over 30.02 seconds per theme. Footprint is physical memory charged to the process. CPU is a percentage of one core.
+
+在 M3 Pro、macOS 27.3.1 上，三个主题各自启动独立进程，保留桌面提灯、关闭面板和浏览器直连。每次预热 5 秒，在 30.02 秒内采样 7 次。物理内存与 RSS 分列，CPU 以单核为 100%。
+
+| Theme / 主题 | Median footprint / 物理内存中位数 | Median RSS / RSS 中位数 | CPU |
+| --- | ---: | ---: | ---: |
+| Classic / 经典 | 17.66 MiB | 41.19 MiB | 0.020% |
+| One Piece / 海贼王 | 17.34 MiB | 40.67 MiB | 0.042% |
+| Naruto / 火影忍者 | 17.33 MiB | 40.69 MiB | 0.030% |
+
+Separate process and socket samples counted zero children, TCP listeners and UDP endpoints for every theme. Both runs of `make check` passed all 84 tests. The extracted app rendered the five tabs under each theme in both light and dark appearance. Changing the theme from either native context menu preserved the running session’s deadline.
+
+各主题另行抽查均为 0 子进程、0 TCP 监听、0 UDP 端点。两轮 `make check` 各通过 84 项测试。解包后的应用逐一渲染了三个主题的五个页签及深浅两种外观。从两个右键菜单入口切换主题均保留了当前守候的截止时间。
+
+```sh
+python3 Tests/Performance/desktop.py dist/Wickwatch.app --scenario idle --seconds 30 --theme classic --theme onePiece --theme naruto
+```
+
 ## Interaction and compatibility · 交互与兼容性
 
 The final release candidate passed 44 Swift tests in seven suites on the M3 Pro. The extracted app exercised all four pages, the three toolbar placements, system and display assertions, command/PID/timed sessions, invalid input and cancellation. Opening a second native app closed the panel and left the 83-point lantern visible. Reopening via Launch Services restored the controls. A separate native host exercised the status button, a tracked menu, a popover and Escape. The outside-click callback was exercised in process. The Mac did not grant global input automation, so that run did not inject a real desktop click. Power guard thresholds and wall-clock transitions were covered in tests, without changing the Mac’s clock or battery level.

@@ -3,6 +3,7 @@ import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 struct ConnectView: View {
+    @Environment(\.panelPalette) private var palette
     @Bindable var form: PanelInputs
     let prefs: UserDefaults
     @ObservedObject var webRemote: WebRemoteController
@@ -37,15 +38,15 @@ struct ConnectView: View {
                 Spacer()
                 if webRemote.isRunning {
                     HStack(spacing: 4) {
-                        Circle().fill(Color.green).frame(width: 6, height: 6)
+                        Circle().fill(palette.positive).frame(width: 6, height: 6)
                         Text(webRemote.connectedCount > 0
                              ? tr("\(webRemote.connectedCount) connected", "已连 \(webRemote.connectedCount) 台")
                              : tr("Ready :\(webRemote.boundPort)", "就绪 :\(webRemote.boundPort)"))
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(palette.positive)
                     }
                     .padding(.horizontal, 7).padding(.vertical, 3)
-                    .background(Color.green.opacity(0.14), in: Capsule())
+                    .background(palette.positive.opacity(0.14), in: Capsule())
                 }
                 Toggle("", isOn: Binding(
                     get: { webRemote.isRunning },
@@ -144,7 +145,7 @@ struct ConnectView: View {
 
             if !webRemote.errorMessage.isEmpty {
                 Label(webRemote.errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(palette.caution)
             }
         }
         .task(id: webCopied) {
@@ -160,17 +161,17 @@ struct ConnectView: View {
                 if let listening = screenSharingListening {
                     HStack(spacing: 4) {
                         Circle()
-                            .fill(listening ? Color.green : Color.orange)
+                            .fill(listening ? palette.positive : palette.caution)
                             .frame(width: 6, height: 6)
                         Text(listening
                              ? tr("Sharing :5900", "共享已就绪 :5900")
                              : tr("Sharing off", "共享未开启"))
                             .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(listening ? Color.green : Color.orange)
+                            .foregroundStyle(listening ? palette.positive : palette.caution)
                     }
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background((listening ? Color.green : Color.orange).opacity(0.12), in: Capsule())
+                    .background((listening ? palette.positive : palette.caution).opacity(0.12), in: Capsule())
                 }
                 Button(action: refresh) {
                     Label(tr("Refresh", "刷新"), systemImage: "arrow.clockwise")
@@ -202,12 +203,19 @@ struct ConnectView: View {
                         Label(tr("QR code", "二维码"), systemImage: "qrcode")
                     }
                     .popover(isPresented: $form.qr) {
-                        if let qrImage {
-                            Image(nsImage: qrImage).interpolation(.none).resizable().frame(width: 150, height: 150)
-                                .padding(18).background(.white).accessibilityLabel(selected.url.absoluteString)
-                        } else {
-                            Text(tr("Could not generate a QR code. Use Copy address.", "无法生成二维码，请使用「复制地址」。")).padding()
+                        VStack(alignment: .leading, spacing: 8) {
+                            if let qrImage {
+                                Text(tr("Screen sharing address", "屏幕共享地址")).font(.headline)
+                                Image(nsImage: qrImage).interpolation(.none).resizable()
+                                    .frame(width: 150, height: 150)
+                                    .padding(12).background(.white)
+                                    .accessibilityLabel(selected.url.absoluteString)
+                            } else {
+                                Text(tr("Could not generate a QR code. Use Copy address.", "无法生成二维码，请使用「复制地址」。"))
+                            }
                         }
+                        .padding(14)
+                        .background(palette.card)
                     }
                     Spacer()
                     Button(tr("Sharing settings…", "共享设置…")) {
@@ -295,6 +303,7 @@ struct ConnectView: View {
 }
 
 private struct PermissionChip: View {
+    @Environment(\.panelPalette) private var palette
     let title: String
     let granted: Bool
     let action: () -> Void
@@ -307,9 +316,9 @@ private struct PermissionChip: View {
                 Text(granted ? title : title + tr(" · Grant", " · 去授权"))
                     .font(.system(size: 10.5, weight: .medium))
             }
-            .foregroundStyle(granted ? Color.green : Color.orange)
+            .foregroundStyle(granted ? palette.positive : palette.caution)
             .padding(.horizontal, 8).padding(.vertical, 4)
-            .background((granted ? Color.green : Color.orange).opacity(0.12), in: Capsule())
+            .background((granted ? palette.positive : palette.caution).opacity(0.12), in: Capsule())
         }
         .buttonStyle(.plain)
     }

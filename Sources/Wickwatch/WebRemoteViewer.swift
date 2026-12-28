@@ -1,9 +1,10 @@
 import Foundation
 
 enum WebRemoteViewer {
-    static let html: String = #"""
+    static func html(theme: WickwatchTheme) -> String {
+        #"""
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="\#(theme.rawValue)">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -11,43 +12,133 @@ enum WebRemoteViewer {
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Wickwatch Remote</title>
 <style>
-:root{--bg:#0b1417;--card:#132024;--border:rgba(255,255,255,.12);--accent:#73cfbf;--amber:#ffc461;--text:#f2f6f6;--muted:#90a6a8;--danger:#ff6b6b}
-*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
-html,body{margin:0;padding:0;width:100%;height:100%;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;overflow:hidden;touch-action:none}
-#auth{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 75% 15%,rgba(255,196,97,.15),transparent 42%),linear-gradient(155deg,#0b1519,#142529);z-index:30}
-.card{width:100%;max-width:340px;background:rgba(19,32,36,.92);border:1px solid var(--border);border-radius:18px;padding:24px;box-shadow:0 20px 60px rgba(0,0,0,.45);backdrop-filter:blur(16px)}
-.brand{display:flex;align-items:center;gap:8px;font-size:11px;letter-spacing:2px;font-weight:700;color:var(--accent);text-transform:uppercase;margin-bottom:8px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--amber);display:inline-block}
-h1{margin:0 0 6px;font-size:22px;font-weight:650}
-.sub{margin:0 0 18px;font-size:13px;color:var(--muted);line-height:1.45}
-input.pin{width:100%;padding:13px 14px;border-radius:11px;border:1px solid var(--border);background:#0c171a;color:var(--text);font-size:22px;letter-spacing:6px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;outline:none;user-select:text;-webkit-user-select:text}
-input.pin:focus{border-color:var(--accent)}
-button.primary{width:100%;margin-top:12px;padding:12px;border:0;border-radius:11px;background:var(--accent);color:#081718;font-size:15px;font-weight:650;cursor:pointer}
-button.primary:disabled{opacity:.5}
-#authErr{margin-top:10px;font-size:12.5px;color:var(--danger);min-height:18px;text-align:center}
-#stage{position:fixed;inset:0;display:none;background:#05090b;overflow:hidden}
-#canvasWrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden}
-#screen{display:block;background:#000;touch-action:none;max-width:100%;max-height:100%;object-fit:contain}
-#cursor{position:fixed;width:16px;height:16px;border-radius:50%;border:2px solid #fff;background:rgba(115,207,191,.55);box-shadow:0 0 8px rgba(0,0,0,.7);pointer-events:none;transform:translate(-50%,-50%);display:none;z-index:12}
-#banner{position:fixed;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(15,25,29,.86);border:1px solid var(--border);border-radius:999px;padding:6px 12px;font-size:12px;color:var(--text);backdrop-filter:blur(12px);z-index:18;display:none;white-space:nowrap}
-#bar{position:fixed;bottom:max(10px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:6px;padding:6px 8px;background:rgba(16,28,32,.9);border:1px solid var(--border);border-radius:999px;backdrop-filter:blur(14px);z-index:20;max-width:calc(100vw - 16px);overflow-x:auto}
-.btn{border:0;background:rgba(255,255,255,.08);color:var(--text);border-radius:999px;padding:7px 11px;font-size:12px;font-weight:550;cursor:pointer;white-space:nowrap;flex-shrink:0}
-.btn.on{background:var(--accent);color:#061617}
-.btn.warn{background:rgba(114,137,255,.28);color:#c7d4ff;border:1px solid rgba(130,152,255,.45)}
-.btn.danger{background:rgba(255,107,107,.18);color:#ff9b9b}
-select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
-#kbDrawer{position:fixed;left:8px;right:8px;bottom:calc(max(10px,env(safe-area-inset-bottom)) + 52px);background:rgba(16,28,32,.95);border:1px solid var(--border);border-radius:14px;padding:10px;display:none;flex-direction:column;gap:8px;z-index:22;backdrop-filter:blur(14px)}
-.kbRow{display:flex;gap:6px;overflow-x:auto;align-items:center}
-#textIn{flex:1;min-width:120px;padding:8px 10px;border-radius:9px;border:1px solid var(--border);background:#0a1316;color:var(--text);font-size:14px;outline:none;user-select:text;-webkit-user-select:text}
-.kbtn{border:1px solid var(--border);background:rgba(255,255,255,.07);color:var(--text);border-radius:8px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap;flex-shrink:0}
-.kbtn.on{background:var(--accent);color:#061617;border-color:var(--accent)}
-#statusPill{position:fixed;top:max(10px,env(safe-area-inset-top));right:10px;font-size:11px;padding:4px 9px;border-radius:999px;background:rgba(15,25,29,.72);border:1px solid var(--border);color:var(--muted);z-index:16;pointer-events:none}
+:root {
+  color-scheme:dark;
+  --bg:#0b1417; --stage:#05090b; --card:#132024; --field:#0c171a; --chrome:#101c20;
+  --text:#f2f6f6; --muted:#a0b3b5; --accent:#73cfbf; --on-accent:#081718;
+  --line:#405054; --key:#223136; --gold:#ffc461; --danger:#ffa8a8; --danger-bg:#48282c;
+  --warn:#d3ddff; --warn-bg:#343f64; --cursor:#438a81;
+  --backdrop:radial-gradient(circle at 75% 15%,#393229,transparent 42%),linear-gradient(155deg,#0b1519,#142529);
+  --radius:18px; --key-radius:9px; --pill:999px;
+  --title-font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+}
+:root[data-theme="onePiece"] {
+  --bg:#12374a; --stage:#081923; --card:#14394b; --field:#0d2839; --chrome:#102e40;
+  --text:#f1ebdc; --muted:#b8cece; --accent:#e2b568; --on-accent:#292111;
+  --line:#547079; --key:#214659; --gold:#edc77c; --danger:#ffb4a0; --danger-bg:#533538;
+  --warn:#132f40; --warn-bg:#b1d8d3; --cursor:#a1814d;
+  --backdrop:radial-gradient(ellipse at 72% 10%,#20576a,transparent 62%),linear-gradient(145deg,#183f4e,#0c2537 75%);
+  --radius:16px; --key-radius:6px; --pill:12px;
+  --title-font:Georgia,"Songti SC","Songti TC",serif;
+}
+:root[data-theme="naruto"] {
+  color-scheme:light;
+  --bg:#242629; --stage:#151516; --card:#eee7db; --field:#faf6ec; --chrome:#ece4d5;
+  --text:#2e2926; --muted:#65594d; --accent:#9d3e28; --on-accent:#fffaf2;
+  --line:#b5a799; --key:#e0d5c5; --gold:#d66b46; --danger:#8c2933; --danger-bg:#efd4cc;
+  --warn:#fff9e7; --warn-bg:#6e4d29; --cursor:#ae593e;
+  --backdrop:radial-gradient(ellipse at 74% 20%,#50312c,transparent 63%),linear-gradient(145deg,#313131,#202125 75%);
+  --radius:6px; --key-radius:4px; --pill:6px;
+  --title-font:"Hiragino Mincho ProN","Songti SC",Georgia,serif;
+}
+* { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none }
+html,body { margin:0; width:100%; height:100%; background:var(--bg); color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif; overflow:hidden }
+button,select,input { font:inherit }
+button,select { cursor:pointer }
+input { user-select:text; -webkit-user-select:text }
+button:focus-visible,select:focus-visible,input:focus-visible { outline:2px solid var(--accent); outline-offset:2px }
+button:active:not(:disabled) { opacity:.8 }
+#auth { position:fixed; inset:0; display:flex; padding:20px; overflow:auto; background:var(--backdrop); z-index:30 }
+.card { position:relative; width:100%; max-width:354px; margin:auto; background:var(--card); border:1px solid var(--line);
+  border-radius:var(--radius); padding:24px; box-shadow:0 12px 34px #0004 }
+.brand { display:flex; align-items:center; gap:8px; color:var(--accent); font-size:11px; font-weight:700;
+  letter-spacing:2px; text-transform:uppercase; margin-bottom:8px }
+.dot { width:7px; height:7px; border-radius:50%; background:var(--gold) }
+.emblem,.chart { display:none; pointer-events:none }
+[data-theme="onePiece"] .ocean,[data-theme="naruto"] .leaf { display:inline-block }
+[data-theme="onePiece"] .dot,[data-theme="naruto"] .dot { display:none }
+.emblem { width:48px; height:48px; flex:none }
+.chart { position:absolute; width:118px; height:74px; right:20px; top:12px; color:var(--gold); opacity:.45 }
+@media (max-width:360px) { .chart { width:76px; right:14px } }
+[data-theme="naruto"] .chart { color:#955a44; opacity:.30 }
+[data-theme="onePiece"] .card { border-top:2px solid var(--gold); box-shadow:inset 0 0 0 4px var(--card),inset 0 0 0 5px #74938b50,0 12px 34px #0004 }
+[data-theme="naruto"] .card { border-top:6px solid #633329; border-bottom:3px solid #633329; box-shadow:inset 4px 0 #d8cabb,0 12px 34px #0004 }
+[data-theme="onePiece"] .brand,[data-theme="naruto"] .brand { margin-bottom:15px; gap:10px }
+h1 { position:relative; margin:0 0 6px; font:650 22px/1.3 var(--title-font) }
+.sub { margin:0 0 18px; font-size:13px; color:var(--muted); line-height:1.5 }
+input.pin { width:100%; padding:13px 14px; border-radius:var(--key-radius); border:1px solid var(--line);
+  background:var(--field); color:var(--text); font:22px ui-monospace,SFMono-Regular,Menlo,monospace; letter-spacing:6px; text-align:center }
+input::placeholder { color:var(--muted); opacity:1 }
+button.primary { width:100%; margin-top:12px; padding:12px; border:0; border-radius:var(--key-radius);
+  background:var(--accent); color:var(--on-accent); font-size:15px; font-weight:650 }
+button.primary:disabled { opacity:.55 }
+#authErr { margin-top:10px; font-size:12.5px; color:var(--danger); min-height:18px; text-align:center }
+#stage { position:fixed; inset:0; display:none; background:var(--stage); overflow:hidden }
+#canvasWrap { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; overflow:hidden }
+#screen { display:block; background:#000; touch-action:none; max-width:100%; max-height:100%; object-fit:contain }
+#cursor { position:fixed; width:16px; height:16px; border-radius:50%; border:2px solid #fff; background:var(--cursor);
+  box-shadow:0 0 4px #000b; pointer-events:none; transform:translate(-50%,-50%); display:none; z-index:12 }
+#banner,#bar,#kbDrawer,#statusPill { border:1px solid var(--line); background:var(--chrome); color:var(--text) }
+#banner,#bar { border-radius:var(--pill) }
+#banner { position:fixed; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); padding:7px 12px; max-width:calc(100% - 20px); width:max-content;
+  font-size:12px; z-index:18; display:none; pointer-events:none }
+.remoteControls { position:fixed; bottom:max(10px,env(safe-area-inset-bottom),calc(var(--keyboard-inset,0px) + 6px)); left:max(8px,env(safe-area-inset-left)); right:max(8px,env(safe-area-inset-right));
+  display:flex; flex-direction:column; align-items:center; gap:6px; z-index:20; pointer-events:none }
+#bar { display:flex; align-items:center; gap:6px; padding:6px 8px; max-width:100%; overflow-x:auto; pointer-events:auto }
+.btn,.kbtn { background:var(--key); color:var(--text); white-space:nowrap; flex-shrink:0; font-size:12px; font-weight:600 }
+.btn { border:0; border-radius:var(--pill); padding:8px 11px }
+.btn.on,.kbtn.on { background:var(--accent); color:var(--on-accent) }
+.btn.warn { background:var(--warn-bg); color:var(--warn) }
+.btn.danger { background:var(--danger-bg); color:var(--danger) }
+select.btn { appearance:none; -webkit-appearance:none }
+#kbDrawer { width:min(100%,740px); border-radius:var(--radius); padding:10px; display:none; flex-direction:column; gap:8px; pointer-events:auto }
+.kbRow { display:flex; gap:6px; overflow-x:auto; align-items:center }
+#textIn { flex:1; min-width:120px; padding:8px 10px; border-radius:var(--key-radius); border:1px solid var(--line);
+  background:var(--field); color:var(--text); font-size:16px }
+.kbtn { border:1px solid var(--line); border-radius:var(--key-radius); padding:7px 10px }
+.kbtn.on { border-color:var(--accent) }
+#statusPill { position:fixed; display:flex; align-items:center; gap:5px; top:max(10px,env(safe-area-inset-top)); right:max(10px,env(safe-area-inset-right));
+  font:11px ui-monospace,SFMono-Regular,Menlo,monospace; padding:4px 9px; border-radius:var(--pill);
+  color:var(--muted); z-index:16; pointer-events:none }
+#statusPill .emblem { width:18px; height:18px }
+[data-theme="onePiece"] #bar,[data-theme="onePiece"] #kbDrawer { border-bottom:2px solid var(--gold) }
+[data-theme="naruto"] #bar,[data-theme="naruto"] #kbDrawer { border-left:4px solid #9d3e28 }
 </style>
 </head>
 <body>
+<svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="hat" viewBox="0 0 52 52">
+      <g transform="rotate(-13 26 26)" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M11 30c1-11 5-18 15-18s15 8 16 18" fill="#e2b568" stroke="#77542b" stroke-width="1.6"/>
+        <path d="M13 23c3 3 9 4 13 4 6 0 11-1 14-3l1 5c-8 5-20 5-29 0Z" fill="#ac4d3a"/>
+        <path d="M4 29c4-2 7-2 9-1 8 5 19 6 28 0 3-1 6-1 8 1-2 6-13 11-23 11S5 35 4 29Z" fill="#ecc87c" stroke="#77542b" stroke-width="1.6"/>
+        <path d="M9 32c9 7 24 8 34 0M18 17l2 3m4-5 1 3m4-3 1 3" fill="none" stroke="#bd8c4d" stroke-width="1.3"/>
+      </g>
+    </symbol>
+    <symbol id="village" viewBox="0 0 52 52">
+      <path d="M23 3 47 6 49 27 45 47 24 49 4 46 3 23 6 5Z" fill="#9d3e28"/>
+      <path d="M9 9 43 8l1 34-34 2Z" fill="none" stroke="#e49b75"/>
+      <path d="m11 36 8-19c2-5 7-8 13-9l-2 5 9-2c-2 4-5 6-9 7 6 2 8 7 6 12-2 6-10 9-15 5-4-3-4-8-1-11 3-4 9-4 11 0 1 3-1 6-4 6-2 0-3-2-2-4m-14 10 10-1" fill="none" stroke="#faedcc" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>
+    </symbol>
+  </defs>
+</svg>
 <div id="auth">
   <div class="card">
-    <div class="brand"><span class="dot"></span>Wickwatch</div>
+    <div class="brand"><span class="dot"></span>
+      <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
+      <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>Wickwatch
+    </div>
+    <svg class="chart ocean" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
+      <g stroke-width=".7"><circle cx="82" cy="34" r="24"/><circle cx="82" cy="34" r="19"/>
+        <path d="m82 3 3 25 20 6-20 4-3 27-4-27-23-4 23-5Z"/>
+        <path d="m62 14 40 40m-40 0 40-40M1 56c20 0 23-20 42-16s25 17 48 13" stroke-dasharray="3 3"/></g>
+    </svg>
+    <svg class="chart leaf" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
+      <path d="M6 63c20-7 18-22 42-30S82 39 114 8M9 67c25-9 24-22 41-27s36 2 65-26M21 69c17-4 23-21 39-23s32-2 56-23M38 70c19-17 25-15 38-18s25-8 39-18" stroke-width="1.1"/>
+      <path d="m78 17 4-9 4 7 4-3 3 3" stroke-width=".9"/>
+    </svg>
     <h1>连接到 Mac 桌面</h1>
     <p class="sub">输入 Mac 上 Wickwatch「连接」页显示的 6 位访问码，或直接扫描二维码免输连接。</p>
     <input id="pinInput" class="pin" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
@@ -60,44 +151,50 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
   <div id="canvasWrap"><canvas id="screen"></canvas></div>
   <div id="cursor"></div>
   <div id="banner"></div>
-  <div id="statusPill">连接中…</div>
-
-  <div id="kbDrawer">
-    <div class="kbRow">
-      <input id="textIn" type="text" placeholder="输入中英文后点发送…" autocomplete="off" autocorrect="off" autocapitalize="off">
-      <button class="kbtn on" id="sendTextBtn">发送</button>
-      <button class="kbtn" data-key="Return">↵</button>
-      <button class="kbtn" data-key="Delete">⌫</button>
-    </div>
-    <div class="kbRow">
-      <button class="kbtn" data-mod="command">⌘</button>
-      <button class="kbtn" data-mod="option">⌥</button>
-      <button class="kbtn" data-mod="control">⌃</button>
-      <button class="kbtn" data-mod="shift">⇧</button>
-      <button class="kbtn" data-key="Escape">Esc</button>
-      <button class="kbtn" data-key="Tab">Tab</button>
-      <button class="kbtn" data-combo="command:c">⌘C</button>
-      <button class="kbtn" data-combo="command:v">⌘V</button>
-      <button class="kbtn" data-combo="command:Space">⌘␣</button>
-      <button class="kbtn" data-key="ArrowLeft">←</button>
-      <button class="kbtn" data-key="ArrowUp">↑</button>
-      <button class="kbtn" data-key="ArrowDown">↓</button>
-      <button class="kbtn" data-key="ArrowRight">→</button>
-    </div>
+  <div id="statusPill">
+    <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
+    <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>
+    <span id="statusText">连接中…</span>
   </div>
 
-  <div id="bar">
-    <button class="btn on" id="modeBtn">触控板</button>
-    <button class="btn" id="kbBtn">⌨️ 键盘</button>
-    <button class="btn" id="rclickBtn">右键</button>
-    <select class="btn" id="dispSel" title="切换显示器"></select>
-    <select class="btn" id="qualSel" title="画质">
-      <option value="fast">流畅</option>
-      <option value="balanced" selected>清晰</option>
-      <option value="sharp">高清</option>
-    </select>
-    <button class="btn" id="privBtn">断开物理屏</button>
-    <button class="btn danger" id="exitBtn">断开</button>
+  <div class="remoteControls">
+    <div id="kbDrawer">
+      <div class="kbRow">
+        <input id="textIn" type="text" placeholder="输入中英文后点发送…" autocomplete="off" autocorrect="off" autocapitalize="off">
+        <button class="kbtn on" id="sendTextBtn">发送</button>
+        <button class="kbtn" data-key="Return">↵</button>
+        <button class="kbtn" data-key="Delete">⌫</button>
+      </div>
+      <div class="kbRow">
+        <button class="kbtn" data-mod="command">⌘</button>
+        <button class="kbtn" data-mod="option">⌥</button>
+        <button class="kbtn" data-mod="control">⌃</button>
+        <button class="kbtn" data-mod="shift">⇧</button>
+        <button class="kbtn" data-key="Escape">Esc</button>
+        <button class="kbtn" data-key="Tab">Tab</button>
+        <button class="kbtn" data-combo="command:c">⌘C</button>
+        <button class="kbtn" data-combo="command:v">⌘V</button>
+        <button class="kbtn" data-combo="command:Space">⌘␣</button>
+        <button class="kbtn" data-key="ArrowLeft">←</button>
+        <button class="kbtn" data-key="ArrowUp">↑</button>
+        <button class="kbtn" data-key="ArrowDown">↓</button>
+        <button class="kbtn" data-key="ArrowRight">→</button>
+      </div>
+    </div>
+
+    <div id="bar">
+      <button class="btn on" id="modeBtn">触控板</button>
+      <button class="btn" id="kbBtn">⌨️ 键盘</button>
+      <button class="btn" id="rclickBtn">右键</button>
+      <select class="btn" id="dispSel" title="切换显示器"></select>
+      <select class="btn" id="qualSel" title="画质">
+        <option value="fast">流畅</option>
+        <option value="balanced" selected>清晰</option>
+        <option value="sharp">高清</option>
+      </select>
+      <button class="btn" id="privBtn">断开物理屏</button>
+      <button class="btn danger" id="exitBtn">断开</button>
+    </div>
   </div>
 </div>
 
@@ -106,7 +203,7 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
   const $ = id => document.getElementById(id);
   const authEl = $('auth'), stageEl = $('stage'), pinEl = $('pinInput'), errEl = $('authErr');
   const canvas = $('screen'), ctx = canvas.getContext('2d');
-  const cursorEl = $('cursor'), bannerEl = $('banner'), statusEl = $('statusPill');
+  const cursorEl = $('cursor'), bannerEl = $('banner'), statusEl = $('statusText');
   const kbDrawer = $('kbDrawer'), textIn = $('textIn'), dispSel = $('dispSel'), qualSel = $('qualSel');
   const modeBtn = $('modeBtn'), privBtn = $('privBtn');
 
@@ -116,6 +213,12 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
   let curX = 0.5, curY = 0.5, privacyActive = false;
   let activeMods = { command: false, option: false, control: false, shift: false };
   let rendering = false, fpsCount = 0, lastFpsTs = performance.now();
+
+  function applyTheme(theme) {
+    if (theme === 'classic' || theme === 'onePiece' || theme === 'naruto') {
+      document.documentElement.dataset.theme = theme;
+    }
+  }
 
   function updateModeLabel() {
     modeBtn.textContent = touchMode === 'trackpad' ? '触控板' : '直点';
@@ -129,6 +232,14 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
     bannerEl.style.display = 'block';
     clearTimeout(showBanner._t);
     showBanner._t = setTimeout(() => bannerEl.style.display = 'none', 2600);
+  }
+
+  function fitKeyboardDrawer() {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const inset = kbDrawer.style.display === 'flex' && document.activeElement === textIn
+      ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop) : 0;
+    kbDrawer.parentElement.style.setProperty('--keyboard-inset', inset + 'px');
   }
 
   function send(obj) {
@@ -202,6 +313,7 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
       if (msg.type === 'auth_ok') {
+        applyTheme(msg.theme);
         authed = true;
         authEl.style.display = 'none';
         stageEl.style.display = 'block';
@@ -214,6 +326,8 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
         errEl.textContent = msg.message || '访问码不正确';
         $('connectBtn').disabled = false;
         ws.close();
+      } else if (msg.type === 'theme' && authed) {
+        applyTheme(msg.theme);
       } else if (msg.type === 'state') {
         updateDisplays(msg.displays || [], msg.selectedDisplay);
         updatePrivacy(!!msg.privacyActive);
@@ -272,7 +386,10 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
     kbDrawer.style.display = open ? 'none' : 'flex';
     $('kbBtn').classList.toggle('on', !open);
     if (!open) textIn.focus();
+    fitKeyboardDrawer();
   };
+  window.visualViewport?.addEventListener('resize', fitKeyboardDrawer);
+  window.visualViewport?.addEventListener('scroll', fitKeyboardDrawer);
   $('rclickBtn').onclick = () => send({ type: 'rightclick', x: curX, y: curY });
   dispSel.onchange = () => send({ type: 'selectDisplay', id: Number(dispSel.value) });
   qualSel.onchange = () => send({ type: 'quality', value: qualSel.value });
@@ -455,4 +572,5 @@ select.btn{appearance:none;-webkit-appearance:none;padding-right:12px}
 </body>
 </html>
 """#
+    }
 }

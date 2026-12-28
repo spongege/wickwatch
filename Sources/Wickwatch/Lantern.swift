@@ -4,6 +4,7 @@ import SwiftUI
 struct Lantern: View {
     var lit: Bool
     var privacy: Bool = false
+    var theme: WickwatchTheme = .classic
 
     var body: some View {
         Canvas { context, size in
@@ -11,6 +12,10 @@ struct Lantern: View {
             var c = context
             c.translateBy(x: (size.width - 120 * scale) / 2, y: (size.height - 120 * scale) / 2)
             c.scaleBy(x: scale, y: scale)
+            if theme != .classic {
+                ThemeEmblem.draw(in: c, theme: theme, lit: lit, privacy: privacy)
+                return
+            }
 
             let bronze = Color(red: 0.80, green: 0.56, blue: 0.33)
             let bronzeHighlight = Color(red: 0.94, green: 0.74, blue: 0.48)

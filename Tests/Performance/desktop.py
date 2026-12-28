@@ -44,11 +44,12 @@ def sample(probe, pid):
     return [float(field) for field in fields]
 
 
-def measure(app, probe, duration, scenario, domain):
+def measure(app, probe, duration, scenario, domain, theme):
     mode = "off" if scenario == "idle" else scenario
     # Using a fresh bundle ID also isolates UserDefaults and the saved window state
     # from any installed copy. No preference is written to the real app's domain.
-    prefs = {"mode": mode, "extra": probe.name, "companion": True, "protect": False}
+    prefs = {"mode": mode, "extra": probe.name, "companion": True, "protect": False,
+             "interfaceTheme": theme}
     subprocess.run(["/usr/bin/defaults", "import", domain, "-"],
                    input=plistlib.dumps(prefs), check=True)
     try:
@@ -96,6 +97,8 @@ def main():
     parser.add_argument("app", type=Path)
     parser.add_argument("--seconds", type=int, default=60, help="sample time per scenario")
     parser.add_argument("--scenario", choices=["idle", "activity", "presence"], action="append")
+    parser.add_argument("--theme", choices=["classic", "onePiece", "naruto"], action="append",
+                        help="theme to measure, repeat to compare themes (default: classic)")
     args = parser.parse_args()
     if platform.system() != "Darwin" or args.seconds < 1:
         parser.error("run on macOS with a positive sampling duration")
@@ -108,10 +111,11 @@ def main():
                         app / "Contents/Info.plist"], check=True)
         subprocess.run(["/usr/bin/codesign", "--force", "--sign", "-", app], check=True)
         probe = build_probe(base)
-        for scenario in args.scenario or ["idle", "presence", "activity"]:
-            row = measure(app, probe, args.seconds, scenario, domain)
-            row.update(macos=platform.mac_ver()[0], arch=platform.machine())
-            print(json.dumps(row, sort_keys=True), flush=True)
+        for theme in args.theme or ["classic"]:
+            for scenario in args.scenario or ["idle", "presence", "activity"]:
+                row = measure(app, probe, args.seconds, scenario, domain, theme)
+                row.update(theme=theme, macos=platform.mac_ver()[0], arch=platform.machine())
+                print(json.dumps(row, sort_keys=True), flush=True)
 
 
 if __name__ == "__main__":

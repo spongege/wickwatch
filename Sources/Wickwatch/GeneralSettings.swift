@@ -2,6 +2,24 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
+enum WickwatchTheme: String, CaseIterable, Sendable {
+    case classic, onePiece, naruto
+
+    static let preference = "interfaceTheme"
+
+    static func load(from prefs: UserDefaults) -> Self {
+        prefs.string(forKey: preference).flatMap(Self.init(rawValue:)) ?? .classic
+    }
+
+    var title: String {
+        switch self {
+        case .classic: return tr("Classic", "经典")
+        case .onePiece: return tr("One Piece", "海贼王")
+        case .naruto: return tr("Naruto", "火影忍者")
+        }
+    }
+}
+
 enum InterfaceLanguage: String, CaseIterable {
     case system, english, chinese
 
@@ -88,6 +106,14 @@ final class GeneralSettingsModel: ObservableObject {
     let launchLanguage: InterfaceLanguage
     @Published private(set) var language: InterfaceLanguage
     @Published private(set) var appearance: InterfaceAppearance
+    @Published var theme: WickwatchTheme {
+        didSet {
+            guard theme != oldValue else { return }
+            prefs.set(theme.rawValue, forKey: WickwatchTheme.preference)
+            onThemeChange?(theme)
+        }
+    }
+    var onThemeChange: ((WickwatchTheme) -> Void)?
     private let applyAppearance: @MainActor (InterfaceAppearance) -> Void
     private let prefs: UserDefaults
     private let lookup: @Sendable () async throws -> String
@@ -120,6 +146,7 @@ final class GeneralSettingsModel: ObservableObject {
         launchLanguage = selected
         language = selected
         appearance = InterfaceAppearance(rawValue: prefs.string(forKey: InterfaceAppearance.preference) ?? "") ?? .system
+        theme = WickwatchTheme.load(from: prefs)
         self.lookup = lookup
         self.now = now
         automatic = prefs.bool(forKey: Key.automatic)

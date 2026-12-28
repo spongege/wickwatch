@@ -1,0 +1,278 @@
+import SwiftUI
+
+private func ink(_ rgb: UInt32) -> Color {
+    Color(.sRGB, red: Double((rgb >> 16) & 255) / 255,
+          green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
+}
+
+struct PanelPalette {
+    let theme: WickwatchTheme
+    let paper, card, chrome, border: Color
+    let accent, onAccent, selection, motif: Color
+    let positive, caution, privacy: Color
+    let headerStart, headerEnd: Color
+    let cardRadius, controlRadius: CGFloat
+    let titleDesign: Font.Design
+
+    init(theme: WickwatchTheme, scheme: ColorScheme) {
+        self.theme = theme
+        let dark = scheme == .dark
+        onAccent = dark ? ink(0x142025) : .white
+        switch theme {
+        case .classic:
+            paper = Color(nsColor: .windowBackgroundColor)
+            card = Color(nsColor: .controlBackgroundColor)
+            chrome = paper
+            border = Color(nsColor: .separatorColor)
+            accent = dark ? ink(0x73CFBF) : ink(0x1C6B61)
+            selection = card
+            motif = ink(0xC78D55)
+            positive = .green
+            caution = .orange
+            privacy = .indigo
+            headerStart = ink(0x12242B)
+            headerEnd = ink(0x1F3D40)
+            cardRadius = 12
+            controlRadius = 8
+            titleDesign = .rounded
+        case .onePiece:
+            paper = dark ? ink(0x13232D) : ink(0xF2EDDF)
+            card = dark ? ink(0x1A313D) : ink(0xFFFCF3)
+            chrome = dark ? ink(0x192C35) : ink(0xE9E3D3)
+            border = dark ? ink(0x536264) : ink(0xB9AA8A)
+            accent = dark ? ink(0x8BD4D9) : ink(0x16576A)
+            selection = dark ? ink(0x2A4952) : ink(0xD3E3DF)
+            motif = dark ? ink(0xDEB56F) : ink(0x916828)
+            positive = dark ? ink(0x8CD8BD) : ink(0x236D59)
+            caution = dark ? ink(0xF4CF83) : ink(0x875116)
+            privacy = dark ? ink(0xADC5FF) : ink(0x405F96)
+            headerStart = ink(0x102D40)
+            headerEnd = ink(0x20576A)
+            cardRadius = 10
+            controlRadius = 8
+            titleDesign = .serif
+        case .naruto:
+            paper = dark ? ink(0x242221) : ink(0xEEE7DB)
+            card = dark ? ink(0x302D2A) : ink(0xFCF6E9)
+            chrome = dark ? ink(0x2C2826) : ink(0xE7DECF)
+            border = dark ? ink(0x66594B) : ink(0xBAA996)
+            accent = dark ? ink(0xFFAE84) : ink(0x99452F)
+            selection = dark ? ink(0x503730) : ink(0xF0D6C6)
+            motif = dark ? ink(0xE98960) : ink(0xA14E34)
+            positive = dark ? ink(0xB4CE9A) : ink(0x4E693C)
+            caution = dark ? ink(0xEDC785) : ink(0x805518)
+            privacy = dark ? ink(0xD1B8E6) : ink(0x6E4B81)
+            headerStart = ink(0x242629)
+            headerEnd = ink(0x633329)
+            cardRadius = 4
+            controlRadius = 4
+            titleDesign = .default
+        }
+    }
+}
+
+private struct PanelPaletteKey: EnvironmentKey {
+    static let defaultValue = PanelPalette(theme: .classic, scheme: .light)
+}
+
+extension EnvironmentValues {
+    var panelPalette: PanelPalette {
+        get { self[PanelPaletteKey.self] }
+        set { self[PanelPaletteKey.self] = newValue }
+    }
+}
+
+// Vector art is drawn only in visible headers and theme thumbnails. The two designs share
+// the same coordinate space so compact previews can reuse them without image resources.
+struct HeaderIllustration: View {
+    let theme: WickwatchTheme
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.height / 100
+            guard scale > 0 else { return }
+            var drawing = context
+            drawing.translateBy(x: size.width - 213 * scale, y: 0)
+            drawing.scaleBy(x: scale, y: scale)
+            switch theme {
+            case .onePiece: seaChart(in: drawing)
+            case .naruto: ridgePrint(in: drawing)
+            case .classic: break
+            }
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func seaChart(in context: GraphicsContext) {
+        let brass = ink(0xF1D399)
+        let center = CGPoint(x: 167, y: 50)
+        var compass = Path()
+        for radius: CGFloat in [40, 44, 70] {
+            compass.addEllipse(in: CGRect(x: center.x - radius, y: center.y - radius,
+                                          width: 2 * radius, height: 2 * radius))
+        }
+        for spoke in 0..<12 {
+            let angle = Double(spoke) * .pi / 6
+            let dx = CGFloat(cos(angle)), dy = CGFloat(sin(angle))
+            let full = spoke.isMultiple(of: 3)
+            compass.move(to: CGPoint(x: center.x + dx * (full ? 35 : 40), y: center.y + dy * (full ? 35 : 40)))
+            compass.addLine(to: CGPoint(x: center.x + dx * (full ? 76 : 45), y: center.y + dy * (full ? 76 : 45)))
+        }
+        context.stroke(compass, with: .color(brass.opacity(0.50)), lineWidth: 0.7)
+
+        var coast = Path()
+        for offset: CGFloat in [0, 5, 11] {
+            coast.move(to: CGPoint(x: -22, y: 95 + offset))
+            coast.addQuadCurve(to: CGPoint(x: 24, y: 79 + offset), control: CGPoint(x: 6, y: 82 + offset))
+            coast.addCurve(to: CGPoint(x: 78, y: 58 + offset),
+                           control1: CGPoint(x: 61, y: 77 + offset), control2: CGPoint(x: 45, y: 58 + offset))
+            coast.addQuadCurve(to: CGPoint(x: 105, y: 25 + offset), control: CGPoint(x: 101, y: 58 + offset))
+            coast.addQuadCurve(to: CGPoint(x: 141, y: -7 + offset), control: CGPoint(x: 118, y: 5 + offset))
+        }
+        context.stroke(coast, with: .color(ink(0xB4DDDB).opacity(0.32)), lineWidth: 0.7)
+        var route = Path()
+        route.move(to: CGPoint(x: 37, y: 101))
+        route.addQuadCurve(to: CGPoint(x: 114, y: 65), control: CGPoint(x: 69, y: 64))
+        route.addQuadCurve(to: CGPoint(x: 167, y: 50), control: CGPoint(x: 147, y: 66))
+        context.stroke(route, with: .color(brass.opacity(0.70)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+    }
+
+    private func ridgePrint(in context: GraphicsContext) {
+        let sun = CGRect(x: 122, y: 6, width: 84, height: 84)
+        context.fill(Path(ellipseIn: sun), with: .color(ink(0xBC5B3E).opacity(0.72)))
+        context.stroke(Path(ellipseIn: sun.insetBy(dx: -5, dy: -5)),
+                       with: .color(ink(0xF8BB97).opacity(0.48)), lineWidth: 0.6)
+        var ridge = Path()
+        ridge.move(to: CGPoint(x: -14, y: 102))
+        ridge.addLines([CGPoint(x: 29, y: 86), CGPoint(x: 47, y: 87), CGPoint(x: 83, y: 62),
+                        CGPoint(x: 99, y: 67), CGPoint(x: 134, y: 40), CGPoint(x: 162, y: 63),
+                        CGPoint(x: 184, y: 53), CGPoint(x: 220, y: 77), CGPoint(x: 220, y: 103)])
+        ridge.closeSubpath()
+        context.fill(ridge, with: .color(ink(0x2D2B2A).opacity(0.83)))
+
+        var brush = Path()
+        brush.move(to: CGPoint(x: 11, y: 100))
+        brush.addLines([CGPoint(x: 67, y: 86), CGPoint(x: 79, y: 86), CGPoint(x: 134, y: 49),
+                        CGPoint(x: 108, y: 74), CGPoint(x: 95, y: 79), CGPoint(x: 72, y: 95)])
+        brush.closeSubpath()
+        context.fill(brush, with: .color(ink(0xD6AF91).opacity(0.28)))
+        var mist = Path()
+        mist.move(to: CGPoint(x: 58, y: 94))
+        mist.addQuadCurve(to: CGPoint(x: 214, y: 84), control: CGPoint(x: 128, y: 76))
+        mist.move(to: CGPoint(x: 89, y: 98))
+        mist.addQuadCurve(to: CGPoint(x: 214, y: 94), control: CGPoint(x: 141, y: 83))
+        context.stroke(mist, with: .color(ink(0xE3BE9D).opacity(0.36)), lineWidth: 0.8)
+    }
+}
+
+struct ThemeChooser: View {
+    @Binding var selection: WickwatchTheme
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        PanelCard {
+            Text(tr("Interface theme", "界面主题"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 7) {
+                ForEach(WickwatchTheme.allCases, id: \.self) { theme in
+                    let selected = selection == theme
+                    let palette = PanelPalette(theme: theme, scheme: scheme)
+                    let outline = contrast == .increased ? Color.primary : palette.motif
+                    Button {
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) { selection = theme }
+                    } label: {
+                        VStack(spacing: 0) {
+                            ZStack {
+                                LinearGradient(colors: [palette.headerStart, palette.headerEnd],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                if theme != .classic { HeaderIllustration(theme: theme) }
+                                Lantern(lit: true, theme: theme)
+                                    .frame(width: 34, height: 34)
+                            }
+                            .frame(height: 38)
+                            HStack(spacing: 4) {
+                                Text(theme.title).lineLimit(1)
+                                if selected { Image(systemName: "checkmark").font(.caption2.bold()) }
+                            }
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(selected ? palette.accent : Color.primary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 5)
+                            .background(palette.card)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: palette.controlRadius))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: palette.controlRadius)
+                                .strokeBorder(selected ? palette.accent : outline, lineWidth: selected ? 2 : 1)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(theme.title)
+                    .accessibilityIdentifier("theme-" + theme.rawValue)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+                }
+            }
+        }
+    }
+}
+
+struct CardCornerMark: Shape {
+    let theme: WickwatchTheme
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        switch theme {
+        case .onePiece:
+            // Two brass registration ticks from the printed chart.
+            path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX - 3, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + 3))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        case .naruto:
+            for x in [rect.midX, rect.maxX - 1] {
+                path.move(to: CGPoint(x: x - 4, y: rect.minY + 4))
+                path.addLine(to: CGPoint(x: x, y: rect.minY))
+            }
+        case .classic: break
+        }
+        return path
+    }
+}
+
+struct PanelActionStyle: ViewModifier {
+    let palette: PanelPalette
+
+    @ViewBuilder func body(content: Content) -> some View {
+        if palette.theme == .classic {
+            content.buttonStyle(.borderedProminent)
+        } else {
+            content.buttonStyle(ThemedActionButton(palette: palette))
+        }
+    }
+}
+
+private struct ThemedActionButton: ButtonStyle {
+    let palette: PanelPalette
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.body.weight(.semibold))
+            .foregroundStyle(palette.onAccent)
+            .padding(.vertical, 7)
+            .padding(.horizontal, 8)
+            .background {
+                RoundedRectangle(cornerRadius: palette.controlRadius, style: .continuous)
+                    .fill(palette.accent)
+                    .brightness(configuration.isPressed ? -0.10 : 0)
+            }
+            .contentShape(RoundedRectangle(cornerRadius: palette.controlRadius))
+            .opacity(isEnabled ? 1 : 0.48)
+    }
+}

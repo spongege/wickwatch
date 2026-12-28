@@ -2,14 +2,14 @@
 
 [简体中文](guide.zh-CN.md) · [Project overview](../README.md) · [Downloads](https://github.com/spongege/wickwatch/releases/latest)
 
-This guide covers **v0.6.0**. Use **Session** for timed or unlimited holds (including live duration switching while lit), **Display** for physical display disconnection and virtual HiDPI screens, **Smart** for coding agents and zero-polling triggers, **Connect** for built-in direct iPhone/browser remote access and native VNC, and **Settings** for custom lantern size/opacity, shortcuts, menu bar countdown, and general preferences.
+This guide covers **v0.7.0**. Use **Session** for timed or unlimited holds (including live duration switching while lit), **Display** for physical display disconnection and virtual HiDPI screens, **Smart** for coding agents and zero-polling triggers, **Connect** for built-in direct iPhone/browser remote access and native VNC, and **Settings** for custom lantern size/opacity, shortcuts, menu bar countdown, and general preferences.
 
 ## 1. Install, update and reopen
 
 1. Check **Apple menu → About This Mac**: download `arm64` for Apple silicon or `x86_64` for Intel (both require macOS 14 or later), along with the matching `.sha256` file from the same release.
 2. Verify the download before unzipping:
    ```sh
-   shasum -a 256 -c Wickwatch-0.5.0-macOS-arm64.zip.sha256
+   shasum -a 256 -c Wickwatch-0.7.0-macOS-arm64.zip.sha256
    # Verify signature structure after installing
    codesign --verify --strict /Applications/Wickwatch.app
    ```
@@ -100,6 +100,9 @@ Opening **Connect** or pressing **Refresh** probes loopback port `5900` and show
 
 ## 7. Borderless panel, custom lantern size/opacity & settings (**Settings** tab)
 
+Choose **Interface theme** at the top of **Settings** (⌘5). Alternatively, right-click or Control-click the desktop lantern or menu bar icon, open **Interface theme**, and select a theme. A checkmark follows the active theme in both menus. Classic retains the copper lantern, One Piece uses a red-banded straw hat and nautical chart, and Naruto uses a Leaf emblem and ink landscape. The five tabs, desktop companion, status item and built-in browser controls update together. You can switch during a session or while a phone is connected. A new installation or an upgrade without a saved theme starts in Classic. **General → Appearance** controls light and dark independently. The menu bar uses a single-color version of the selected emblem so it stays legible over the desktop.
+
+
 - **Borderless floating panel**: Opens as a clean rounded floating card without standard title-bar traffic lights; click anywhere outside, switch apps, or press `Esc` to dismiss while keeping active sessions and drafts.
 - **Desktop lantern size & opacity**: Presets **Compact 40 pt (default) / Small 64 pt / Medium 83 pt / Large 104 pt**, plus a continuous **28–120 pt** custom size slider and **20%–100%** live opacity slider. Optional outer-edge tucking and 4-button hover toolbar (below / left / right).
 - **Show remaining time in menu bar**: Opt-in compact minute-aligned countdown (`29m`, `1h58`) with zero 1-second background wakeups. Unlimited sessions always show **♾️**.
@@ -121,7 +124,7 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 9. Capability reference
 
-| Area | Available in v0.5.0 | Scope & boundaries |
+| Area | Available in v0.7.0 | Scope & boundaries |
 | --- | --- | --- |
 | Manual watch | 30/60/120m, Unlimited (♾️), Custom (1–720m), **live duration switching while lit**, +15/+30m extend, idle arming, daily stats. | Prevents user-idle sleep; explicit Sleep, shutdown, and lid policy remain under macOS control. |
 | Displays & privacy | **HiDPI virtual display + physical display soft-disconnect**, per-display toggle, standalone virtual display, instant display sleep, 5-layer recovery. | Uses CoreGraphics virtual displays and `.forSession` display configuration; base M3 advisory shown; no root daemon installed. |

@@ -61,6 +61,7 @@ struct WebRemoteTests {
         #expect(httpPage.statusCode == 200)
         let html = try #require(String(data: pageData, encoding: .utf8))
         #expect(html.contains("Wickwatch") && html.contains("/ws"))
+        #expect(html.contains(#"<html lang="zh-CN" data-theme="classic">"#))
 
         // 2. Verify GET /health returns JSON ok:true
         let healthURL = try #require(URL(string: "http://127.0.0.1:\(port)/health"))
@@ -80,11 +81,14 @@ struct WebRemoteTests {
         }
         badWS.cancel(with: .goingAway, reason: nil)
 
+        // A page already open at the PIN screen catches up when it authenticates.
+        controller.setTheme(.onePiece)
         let goodWS = URLSession.shared.webSocketTask(with: wsURL)
         goodWS.resume()
         try await goodWS.send(.string("{\"type\":\"auth\",\"pin\":\"\(controller.pin)\"}"))
         if case let .string(reply) = try await goodWS.receive() {
             #expect(reply.contains("\"auth_ok\""))
+            #expect(reply.contains(#""theme":"onePiece""#))
         } else {
             Issue.record("Expected auth_ok text frame")
         }
@@ -92,6 +96,18 @@ struct WebRemoteTests {
             try await Task.sleep(for: .milliseconds(25))
         }
         #expect(controller.connectedCount == 1)
+
+        controller.setTheme(.naruto)
+        // A state request supplies a second reply so a missing theme broadcast fails the assertion.
+        try await goodWS.send(.string(#"{"type":"selectDisplay","id":1}"#))
+        if case let .string(reply) = try await goodWS.receive() {
+            #expect(reply.contains(#""type":"theme""#) && reply.contains(#""theme":"naruto""#))
+        } else {
+            Issue.record("Expected live theme update on the authenticated socket")
+        }
+        #expect(controller.connectedCount == 1)
+        let (newPage, _) = try await URLSession.shared.data(from: pageURL)
+        #expect(String(decoding: newPage, as: UTF8.self).contains(#"<html lang="zh-CN" data-theme="naruto">"#))
 
         goodWS.cancel(with: .normalClosure, reason: nil)
         controller.stop()

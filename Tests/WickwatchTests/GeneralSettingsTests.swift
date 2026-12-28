@@ -5,6 +5,26 @@ import Testing
 
 @MainActor
 struct GeneralSettingsTests {
+    @Test func themesPersistIndependentlyOfAppearanceAndNotifyOnlyOnChange() throws {
+        let domain = "Wickwatch.theme-tests." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+        let settings = GeneralSettingsModel(prefs: prefs, applyAppearance: { _ in })
+        #expect(settings.theme == .classic)
+        prefs.set("unavailable", forKey: WickwatchTheme.preference)
+        #expect(WickwatchTheme.load(from: prefs) == .classic)
+        settings.setAppearance(.dark)
+        var changes: [WickwatchTheme] = []
+        settings.onThemeChange = { changes.append($0) }
+        for choice in [WickwatchTheme.onePiece, .naruto, .classic] {
+            settings.theme = choice
+            settings.theme = choice
+            let reopened = GeneralSettingsModel(prefs: prefs)
+            #expect(reopened.theme == choice && reopened.appearance == .dark)
+        }
+        #expect(changes == [.onePiece, .naruto, .classic])
+    }
+
     @Test func interfacePreferencesUseOnlySuppliedDomainAndLanguageChangesAtRelaunch() throws {
         let domain = "Wickwatch.appearance-tests." + UUID().uuidString
         let prefs = try #require(UserDefaults(suiteName: domain))

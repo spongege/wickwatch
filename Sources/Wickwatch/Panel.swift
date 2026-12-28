@@ -18,7 +18,16 @@ enum PanelPage: Int, CaseIterable {
         }
     }
 
-    var symbol: String {
+    func symbol(for theme: WickwatchTheme) -> String {
+        switch (self, theme) {
+        case (.session, .onePiece): return "safari"
+        case (.agents, .onePiece): return "binoculars"
+        case (.connect, .onePiece): return "antenna.radiowaves.left.and.right"
+        case (.session, .naruto): return "leaf"
+        case (.agents, .naruto): return "scope"
+        case (.connect, .naruto): return "dot.radiowaves.left.and.right"
+        default: break
+        }
         switch self {
         case .session: return "flame"
         case .display: return "display"
@@ -43,20 +52,30 @@ enum PanelPage: Int, CaseIterable {
     }
 }
 
-// Use system surfaces for the controls and keep the copper lantern visible in both appearances.
 struct PanelCard<Content: View>: View {
+    @Environment(\.panelPalette) private var palette
     let content: Content
 
     init(@ViewBuilder content: () -> Content) { self.content = content() }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: palette.cardRadius, style: .continuous)
         VStack(alignment: .leading, spacing: 10) { content }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(13)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 12))
+            .background(palette.card, in: shape)
             .overlay {
-                RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(Color(nsColor: .separatorColor).opacity(0.85), lineWidth: 0.6)
+                shape.strokeBorder(palette.border.opacity(0.85), lineWidth: 0.7)
+            }
+            .overlay(alignment: .topTrailing) {
+                if palette.theme != .classic {
+                    CardCornerMark(theme: palette.theme)
+                        .stroke(palette.motif, style: StrokeStyle(lineWidth: 1, lineCap: .square))
+                        .frame(width: 14, height: 8)
+                        .padding(5)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
             }
     }
 }
@@ -67,11 +86,12 @@ struct ControlPanel: View {
     let webRemote: WebRemoteController
     @Bindable var form: PanelInputs
     let globalShortcuts: GlobalShortcuts
-    let general: GeneralSettingsModel
+    @ObservedObject var general: GeneralSettingsModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let palette = PanelPalette(theme: general.theme, scheme: colorScheme)
         VStack(spacing: 0) {
             PanelStatus(model: model, displayControl: displayControl)
             HStack(spacing: 3) {
@@ -79,7 +99,7 @@ struct ControlPanel: View {
                     let selected = page == form.page
                     Button { form.page = page } label: {
                         HStack(spacing: 4) {
-                            Image(systemName: page.symbol)
+                            Image(systemName: page.symbol(for: general.theme))
                                 .font(.system(size: 11, weight: selected ? .semibold : .regular))
                             Text(page.title)
                                 .font(.system(size: 11.5, weight: selected ? .semibold : .regular))
@@ -88,13 +108,13 @@ struct ControlPanel: View {
                         .fixedSize()
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 7)
-                        .foregroundStyle(selected ? Color.primary : Color.secondary)
-                        .background(selected ? Color(nsColor: .controlBackgroundColor) : .clear,
-                                    in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(selected ? (general.theme == .classic ? Color.primary : palette.accent) : Color.secondary)
+                        .background(selected ? palette.selection : .clear,
+                                    in: RoundedRectangle(cornerRadius: palette.controlRadius))
                         .overlay {
                             if selected {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.6)
+                                RoundedRectangle(cornerRadius: palette.controlRadius)
+                                    .strokeBorder(palette.border, lineWidth: 0.7)
                             }
                         }
                         .contentShape(Rectangle())
@@ -106,6 +126,7 @@ struct ControlPanel: View {
             }
             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: form.page)
             .padding(.horizontal, 12).padding(.vertical, 7)
+            .background(palette.chrome)
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
@@ -120,6 +141,7 @@ struct ControlPanel: View {
                     case .connect:
                         ConnectView(form: form, prefs: model.prefs, webRemote: webRemote)
                     case .shortcuts:
+                        ThemeChooser(selection: $general.theme)
                         PanelCard { ToolbarSettings(prefs: model.prefs, model: model) }
                         PanelCard { GlobalShortcutSettings(shortcuts: globalShortcuts) }
                         PanelCard { HotCornerSettings(prefs: model.prefs) }
@@ -131,15 +153,17 @@ struct ControlPanel: View {
             }.id(form.page)
             Divider()
             PanelFooter(model: model, displayControl: displayControl)
+                .background(palette.chrome)
         }
+        .environment(\.panelPalette, palette)
         .environment(\.locale, general.launchLanguage.locale)
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(palette.paper)
         .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
         .overlay {
             RoundedRectangle(cornerRadius: 15, style: .continuous)
                 .strokeBorder(Color.white.opacity(colorScheme == .dark ? 0.12 : 0.45), lineWidth: 0.8)
         }
-        .tint(wickwatchAccent(colorScheme))
+        .tint(palette.accent)
     }
 }
 
@@ -149,7 +173,10 @@ private struct PanelStatus: View {
     @ViewState private var telemetry = SystemTelemetry.current()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @Environment(\.panelPalette) private var palette
+
     private var gradientColors: [Color] {
+        if palette.theme != .classic { return [palette.headerStart, palette.headerEnd] }
         if displayControl.hasDisconnectedDisplays {
             return [Color(red: 0.08, green: 0.10, blue: 0.21), Color(red: 0.16, green: 0.20, blue: 0.38)]
         }
@@ -196,11 +223,11 @@ private struct PanelStatus: View {
                         Text(badgeText)
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 6).padding(.vertical, 2)
-                            .background(indicatorColor.opacity(0.20), in: Capsule())
-                            .foregroundStyle(indicatorColor)
+                            .background(indicatorColor.opacity(0.16), in: Capsule())
+                            .foregroundStyle(.white)
                     }
                     Text(model.headline)
-                        .font(.system(size: 21, weight: .semibold, design: .rounded))
+                        .font(.system(size: 21, weight: .semibold, design: palette.titleDesign))
                     HStack(spacing: 5) {
                         if model.active, let end = model.end, end != .distantFuture {
                             TimelineView(.periodic(from: end.addingTimeInterval(-ceil(end.timeIntervalSinceNow / 60) * 60), by: 60)) { tick in
@@ -236,7 +263,7 @@ private struct PanelStatus: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                Lantern(lit: model.active, privacy: displayControl.hasDisconnectedDisplays)
+                Lantern(lit: model.active, privacy: displayControl.hasDisconnectedDisplays, theme: palette.theme)
                     .frame(width: 74, height: 74)
             }
             .foregroundStyle(.white)
@@ -263,7 +290,12 @@ private struct PanelStatus: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .background(LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing))
+        .background {
+            ZStack {
+                LinearGradient(colors: gradientColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                if palette.theme != .classic { HeaderIllustration(theme: palette.theme) }
+            }
+        }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: model.hold)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: displayControl.hasDisconnectedDisplays)
         .onAppear {
@@ -271,10 +303,6 @@ private struct PanelStatus: View {
             displayControl.refreshDisplays()
         }
     }
-}
-
-private func wickwatchAccent(_ scheme: ColorScheme) -> Color {
-    scheme == .dark ? Color(red: 0.45, green: 0.81, blue: 0.75) : Color(red: 0.11, green: 0.42, blue: 0.38)
 }
 
 private struct AlignedToggleRow: View {
@@ -302,11 +330,11 @@ private struct SessionControls: View {
     @ViewState private var commandCopied = false
     @ViewState private var showAssertions = false
     @ViewState private var assertions = [PowerAssertionEntry]()
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.panelPalette) private var palette
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let accent = wickwatchAccent(colorScheme)
+        let accent = palette.accent
         PanelCard {
             HStack {
                 Text(tr("Session duration", "守候时长")).font(.headline)
@@ -334,12 +362,12 @@ private struct SessionControls: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 7)
-                            .foregroundStyle(selected ? (colorScheme == .dark ? Color(red: 0.05, green: 0.13, blue: 0.14) : Color.white) : Color.primary)
+                            .foregroundStyle(selected ? palette.onAccent : Color.primary)
                             .background(selected ? accent : Color.primary.opacity(0.06),
-                                        in: RoundedRectangle(cornerRadius: 8))
+                                        in: RoundedRectangle(cornerRadius: palette.controlRadius))
                             .overlay {
-                                RoundedRectangle(cornerRadius: 8)
-                                    .strokeBorder(selected ? accent : Color(nsColor: .separatorColor).opacity(0.7),
+                                RoundedRectangle(cornerRadius: palette.controlRadius)
+                                    .strokeBorder(selected ? accent : palette.border.opacity(0.7),
                                                   lineWidth: selected ? 1 : 0.5)
                             }
                             .contentShape(Rectangle())
@@ -375,7 +403,7 @@ private struct SessionControls: View {
                     }
                 }
                 if model.selectedMinutes == nil {
-                    Text(tr("Enter 1–720 minutes.", "请输入 1–720 分钟。")).font(.caption).foregroundStyle(.orange)
+                    Text(tr("Enter 1–720 minutes.", "请输入 1–720 分钟。")).font(.caption).foregroundStyle(palette.caution)
                 }
             }
 
@@ -398,7 +426,7 @@ private struct SessionControls: View {
                       systemImage: model.manual ? "stop.fill" : "flame.fill")
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(PanelActionStyle(palette: palette))
             .disabled(!model.manual && model.selectedMinutes == nil)
 
             if model.canExtend {
@@ -483,7 +511,7 @@ private struct SessionControls: View {
                         ForEach(assertions.prefix(8)) { entry in
                             HStack(spacing: 6) {
                                 Circle()
-                                    .fill(entry.isWickwatch ? accent : Color.orange.opacity(0.85))
+                                    .fill(entry.isWickwatch ? accent : palette.caution.opacity(0.85))
                                     .frame(width: 6, height: 6)
                                 Text(entry.processName)
                                     .font(.caption.weight(entry.isWickwatch ? .semibold : .regular))
@@ -513,14 +541,14 @@ private struct SessionControls: View {
 private struct DisplayControls: View {
     @ObservedObject var displayControl: DisplayController
     @ObservedObject var shortcuts: GlobalShortcuts
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.panelPalette) private var palette
 
     private var recoveryShortcutLabel: String {
         shortcuts.shortcuts[.displayPrivacy]?.title ?? tr("Settings → Global shortcuts", "设置 → 全局快捷键")
     }
 
     var body: some View {
-        let accent = wickwatchAccent(colorScheme)
+        let accent = palette.accent
         PanelCard {
             HStack {
                 Label(tr("Privacy blackout", "断开物理屏 · 虚拟隐私屏"), systemImage: "eye.slash.fill")
@@ -530,8 +558,8 @@ private struct DisplayControls: View {
                     Text(tr("ACTIVE", "已断开"))
                         .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                         .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(Color.indigo.opacity(0.18), in: Capsule())
-                        .foregroundStyle(Color.indigo)
+                        .background(palette.privacy.opacity(0.18), in: Capsule())
+                        .foregroundStyle(palette.privacy)
                 }
             }
             Text(tr("Spawns a HiDPI virtual desktop and puts physical panel(s) into standby so remote Screen Sharing and GUI agents keep rendering privately.",
@@ -543,7 +571,7 @@ private struct DisplayControls: View {
                 Label(tr("Base Apple M3 notice: reconnecting the built-in display on some firmware builds may require lid close/open or restart.",
                          "基础版 Apple M3 提示：部分固件上恢复内建屏可能需要合盖重开或重启。"),
                       systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(palette.caution)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -560,7 +588,7 @@ private struct DisplayControls: View {
                 )
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.borderedProminent)
+            .modifier(PanelActionStyle(palette: palette))
             .controlSize(.large)
             .disabled(displayControl.isTransitioning ||
                       (!displayControl.hasDisconnectedDisplays &&
@@ -591,7 +619,7 @@ private struct DisplayControls: View {
 
             if !displayControl.errorMessage.isEmpty {
                 Label(displayControl.errorMessage, systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.caption).foregroundStyle(palette.caution)
                     .fixedSize(horizontal: false, vertical: true)
             } else if !displayControl.statusMessage.isEmpty {
                 Label(displayControl.statusMessage, systemImage: "checkmark.circle.fill")
@@ -625,8 +653,8 @@ private struct DisplayControls: View {
                                 Text(tr("Virtual", "虚拟"))
                                     .font(.system(size: 9, weight: .semibold))
                                     .padding(.horizontal, 5).padding(.vertical, 1)
-                                    .background(Color.indigo.opacity(0.16), in: Capsule())
-                                    .foregroundStyle(Color.indigo)
+                                    .background(palette.privacy.opacity(0.16), in: Capsule())
+                                    .foregroundStyle(palette.privacy)
                             }
                         }
                         Text(item.isDisconnectedByApp
@@ -727,6 +755,7 @@ private struct AgentControls: View {
 }
 
 private struct SmartTriggerControls: View {
+    @Environment(\.panelPalette) private var palette
     @ObservedObject var triggers: SmartTriggerMonitor
 
     var body: some View {
@@ -777,12 +806,12 @@ private struct SmartTriggerControls: View {
                         let running = triggers.activeAppNames.contains(app.name)
                         HStack(spacing: 6) {
                             Circle()
-                                .fill(running ? Color.green : Color.secondary.opacity(0.4))
+                                .fill(running ? palette.positive : Color.secondary.opacity(0.4))
                                 .frame(width: 6, height: 6)
                             Text(app.name).font(.caption.weight(running ? .semibold : .regular))
                             Spacer()
                             if running {
-                                Text(tr("Running", "运行中")).font(.caption2).foregroundStyle(.green)
+                                Text(tr("Running", "运行中")).font(.caption2).foregroundStyle(palette.positive)
                             }
                             Button {
                                 triggers.removeWatchedApp(bundleID: app.bundleID)
@@ -802,6 +831,7 @@ private struct SmartTriggerControls: View {
 }
 
 private struct PanelFooter: View {
+    @Environment(\.panelPalette) private var palette
     @ObservedObject var model: LampState
     @ObservedObject var displayControl: DisplayController
 
@@ -814,7 +844,7 @@ private struct PanelFooter: View {
                     _ = displayControl.restoreAllPhysicalDisplays()
                 }
                 .buttonStyle(.borderless)
-                .foregroundStyle(Color.indigo)
+                .foregroundStyle(palette.privacy)
             }
             Button(tr("Quit", "退出")) { NSApp.terminate(nil) }.buttonStyle(.borderless)
         }.font(.caption).padding(.horizontal, 16).padding(.vertical, 9)

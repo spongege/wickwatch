@@ -4,9 +4,13 @@
 
 Wickwatch is a lightweight native macOS desktop lantern for staying awake during builds, AI coding agent sessions, and remote screen sharing — now with **physical display disconnection (virtual HiDPI privacy screen)**, **live duration switching while lit**, **zero-polling smart triggers**, and **live system sleep-blocker inspection**. A lit lantern means the app holds a macOS power assertion; an indigo crescent means physical displays are soft-disconnected behind a virtual screen.
 
-<p align="center"><img src="docs/panel-en.png" width="436" alt="Wickwatch v0.5.0 control panel with live telemetry, five tabs, and live duration switching"></p>
+<p align="center"><img src="docs/panel-en.png" width="436" alt="Wickwatch showing the One Piece theme on a Mac"></p>
 
-## Highlights in v0.6.0
+## Themes in v0.7.0
+
+Open **Settings → Interface theme** (⌘5) to change the panel, desktop lantern, menu bar icon and built-in browser remote together. You can also right-click the desktop lantern or menu bar icon and choose **Interface theme**; a checkmark identifies the current theme. **Classic** keeps the copper lantern. **One Piece** pairs a straw hat and red ribbon with sea charts and brass. **Naruto** uses a Leaf emblem, charcoal ink and vermilion. Themes remember your selection across launches and work with Light, Dark or Follow System.
+
+## Features
 
 - **Built-in Direct Browser Remote (`Connect` tab — iPhone Safari ready)**: Toggle **Direct browser remote** ON and scan the inline QR code with your iPhone Camera (or open `http://<LAN-IP>:8765` and enter the 6-digit PIN) — no app install, no TLS certificate setup, no Python bridge. Features mobile Touchpad & Direct-tap modes, English/IME typing, modifier bar, display switcher, quality presets, and remote Privacy Blackout toggle. Zero background listeners when off; lazy screen capture starts only when a client connects.
 - **Borderless floating panel & custom lantern appearance**: Removed standard macOS traffic-light title bar chrome for a sleek floating rounded panel; shrunk **Compact** lantern preset to **40 pt** with a continuous **28–120 pt** custom size slider and **20%–100%** live opacity slider.
@@ -19,7 +23,7 @@ Wickwatch is a lightweight native macOS desktop lantern for staying awake during
 ## Install
 
 1. Download a macOS app ZIP and its matching `.sha256` file from the same release. Choose `arm64` for Apple silicon or `x86_64` for an Intel Mac. Requires macOS 14 or later.
-2. Verify the archive in your download directory: `shasum -a 256 -c Wickwatch-0.6.0-macOS-arm64.zip.sha256`.
+2. Verify the archive in your download directory: `shasum -a 256 -c Wickwatch-0.7.0-macOS-arm64.zip.sha256`.
 3. Unzip, move **Wickwatch.app** to **Applications**, and open it. The desktop lantern and menu bar icon appear. Manual sessions and automatic detection start off on first launch.
 
 Release builds use an ad-hoc signature and do not have Apple notarization. macOS may ask you to authorize opening the downloaded app. [Apple’s guidance for downloaded apps](https://support.apple.com/en-us/102445)
@@ -49,7 +53,7 @@ Left-click either the desktop lantern or menu bar icon to toggle the same contro
 
 Select a Bonjour name, LAN IP, or routable VPN address in **Connect**. The header badge probes loopback port `5900` on demand so you know immediately whether macOS Screen Sharing is listening. Copy the `vnc://` URL or show its QR code for native macOS Screen Sharing or compatible VNC clients.
 
-For browser control, download **Wickwatch-0.5.0-Browser.zip** and its `.sha256` on the **controlling Mac or Linux computer**, verify and unzip it, then run the command copied from **Connect → Copy browser setup command**:
+For browser control, download **Wickwatch-0.7.0-Browser.zip** and its `.sha256` on the **controlling Mac or Linux computer**, verify and unzip it, then run the command copied from **Connect → Copy browser setup command**:
 
 ```sh
 python3 Tools/Browser/install.py --connect 'studio.local'

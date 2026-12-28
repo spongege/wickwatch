@@ -159,6 +159,7 @@ final class WebRemoteController: ObservableObject {
     private var failedAuthByHost = [String: (count: Int, lockedUntil: Date)]()
     private var selectedDisplayID: CGDirectDisplayID?
     private var quality: WebRemoteQuality = .balanced
+    private var theme: WickwatchTheme
     private var captureRunning = false
 
     @Published private(set) var isRunning = false
@@ -172,9 +173,18 @@ final class WebRemoteController: ObservableObject {
 
     init(prefs: UserDefaults = .standard, displayControl: DisplayController? = nil, skipCaptureForTesting: Bool = false) {
         self.prefs = prefs
+        self.theme = WickwatchTheme.load(from: prefs)
         self.displayControl = displayControl
         self.skipCaptureForTesting = skipCaptureForTesting
         refreshPermissions()
+    }
+
+    func setTheme(_ theme: WickwatchTheme) {
+        guard self.theme != theme else { return }
+        self.theme = theme
+        for client in clients.values where client.authenticated {
+            client.sendTextJSON(["type": "theme", "theme": theme.rawValue])
+        }
     }
 
     func refreshPermissions() {
@@ -415,7 +425,7 @@ final class WebRemoteController: ObservableObject {
 
         if path == "/" || path == "/index.html" {
             sendHTTP(client, status: "200 OK", contentType: "text/html; charset=utf-8",
-                     body: Data(WebRemoteViewer.html.utf8))
+                     body: Data(WebRemoteViewer.html(theme: theme).utf8))
             return
         }
 
@@ -594,6 +604,7 @@ final class WebRemoteController: ObservableObject {
         let chosen = selectedDisplayID ?? displayControl?.displays.first(where: \.isActive)?.id ?? CGMainDisplayID()
         var dict: [String: Any] = [
             "type": type,
+            "theme": theme.rawValue,
             "displays": activeDisplays,
             "selectedDisplay": Int(chosen),
             "privacyActive": displayControl?.hasDisconnectedDisplays ?? false,
