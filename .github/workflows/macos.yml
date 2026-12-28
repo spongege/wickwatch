@@ -1,0 +1,70 @@
+name: Native macOS checks and release
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref_type != 'tag'
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - name: Run Swift and CLI tests
+        run: .github/scripts/check-archive.sh check
+      - name: Build and sign the archive
+        run: .github/scripts/check-archive.sh archive
+      - name: Extract and exercise the signed app
+        # Hosted Intel VMs abort in MTLLoader when SwiftUI renders without a Metal device.
+        env:
+          CHECK_DESKTOP: ${{ matrix.runner == 'macos-15-intel' && '0' || '1' }}
+        shell: bash
+        run: .github/scripts/check-archive.sh verify-archive
+      - name: Record closed-panel CPU and memory
+        if: matrix.runner != 'macos-15-intel'
+        run: python3 Tests/Performance/desktop.py dist/Wickwatch.app --seconds 15 --scenario idle
+  release:
+    if: github.ref_type == 'tag'
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Match the tag to the app version
+        run: test "$GITHUB_REF_NAME" = "v$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' Info.plist)"
+      - name: Run the native tests
+        run: .github/scripts/check-archive.sh check
+      - name: Build, sign, extract and check both architecture slices
+        env:
+          CHECK_DESKTOP: "0"
+        run: |
+          for arch in x86_64 arm64; do
+            export ARCH="$arch"
+            .github/scripts/check-archive.sh archive
+            .github/scripts/check-archive.sh verify-archive
+          done
+      - name: Verify both archives and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for arch in arm64 x86_64; do
+            file="Wickwatch-${GITHUB_REF_NAME#v}-macOS-${arch}.zip"
+            (cd dist && shasum -a 256 -c "$file.sha256")
+          done
+          python3 Tools/Browser/package.py "${GITHUB_REF_NAME#v}"
+          (cd dist && shasum -a 256 -c "Wickwatch-${GITHUB_REF_NAME#v}-Browser.zip.sha256")
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.zip.sha256 \
+            --verify-tag --title "Wickwatch $GITHUB_REF_NAME" \
+            --notes-file "docs/releases/$GITHUB_REF_NAME.md"

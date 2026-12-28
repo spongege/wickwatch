@@ -1,0 +1,3 @@
+# The fixed-target proxy uses websockify's pure-Python transport. NumPy acceleration
+# and the optional HTTP, JWT and Redis plugin stacks are unused.
+websockify==0.13.0 --hash=sha256:ac497a8dafc7f51d28ca989f01cdf5f8add663a497d425a56b159dcb8d6a314c

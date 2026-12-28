@@ -1,0 +1,100 @@
+import Darwin
+import Foundation
+import Testing
+@testable import Wickwatch
+
+struct WebRemoteTests {
+    @Test func rfc6455HandshakeAcceptKeyMatchesStandardTestVector() {
+        // RFC 6455 Section 1.3 canonical test vector
+        let accept = WebRemoteAuth.webSocketAccept(for: "dGhlIHNhbXBsZSBub25jZQ==")
+        #expect(accept == "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=")
+    }
+
+    @Test func webSocketCodecRoundTripsMaskedSmallAndMediumFrames() {
+        // Client-to-server masked frame for "hello"
+        let payload = Array("hello".utf8)
+        let mask: [UInt8] = [0x37, 0xFA, 0x21, 0x3D]
+        var wire = Data([0x81, UInt8(0x80 | payload.count)])
+        wire.append(contentsOf: mask)
+        for (i, b) in payload.enumerated() { wire.append(b ^ mask[i & 3]) }
+
+        let decoded = WebSocketCodec.decode(from: &wire)
+        #expect(!decoded.invalid)
+        #expect(decoded.frame?.opcode == 0x1)
+        #expect(decoded.frame?.payload == Data("hello".utf8))
+        #expect(wire.isEmpty)
+
+        // Medium 300-byte server frame
+        let medium = Data(repeating: 0xAB, count: 300)
+        var encoded = WebSocketCodec.encode(opcode: 0x2, payload: medium)
+        let roundTrip = WebSocketCodec.decode(from: &encoded)
+        #expect(!roundTrip.invalid && roundTrip.frame?.opcode == 0x2 && roundTrip.frame?.payload == medium)
+    }
+
+    @Test func constantTimeAuthAndPINFormat() {
+        let pin = WebRemoteAuth.randomPIN()
+        #expect(pin.count == 6 && pin.allSatisfy(\.isNumber))
+        #expect(WebRemoteAuth.constantTimeEquals(pin, pin))
+        #expect(!WebRemoteAuth.constantTimeEquals(pin, "0000000"))
+        #expect(!WebRemoteAuth.constantTimeEquals("", ""))
+    }
+
+    @Test @MainActor func liveHTTPAndWebSocketServerServesViewerAuthenticatesAndShutsDownCleanly() async throws {
+        let domain = "Wickwatch.webremote.tests." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: domain))
+        defer { prefs.removePersistentDomain(forName: domain) }
+
+        let controller = WebRemoteController(prefs: prefs, displayControl: nil, skipCaptureForTesting: true)
+        defer { controller.stop() }
+        // Bind ephemeral port (0 -> NWEndpoint.Port.any via fallback or random high port)
+        controller.start(preferredPort: 0)
+        for _ in 0..<40 where controller.boundPort == 0 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(controller.isRunning && controller.boundPort > 0)
+        let port = controller.boundPort
+
+        // 1. Verify GET / returns the embedded mobile/desktop HTML viewer
+        let pageURL = try #require(URL(string: "http://127.0.0.1:\(port)/"))
+        let (pageData, pageResp) = try await URLSession.shared.data(from: pageURL)
+        let httpPage = try #require(pageResp as? HTTPURLResponse)
+        #expect(httpPage.statusCode == 200)
+        let html = try #require(String(data: pageData, encoding: .utf8))
+        #expect(html.contains("Wickwatch") && html.contains("/ws"))
+
+        // 2. Verify GET /health returns JSON ok:true
+        let healthURL = try #require(URL(string: "http://127.0.0.1:\(port)/health"))
+        let (healthData, healthResp) = try await URLSession.shared.data(from: healthURL)
+        #expect((healthResp as? HTTPURLResponse)?.statusCode == 200)
+        #expect(String(data: healthData, encoding: .utf8)?.contains("\"ok\":true") == true)
+
+        // 3. Verify live RFC 6455 WebSocket upgrade + wrong PIN rejection + valid PIN auth_ok
+        let wsURL = try #require(URL(string: "ws://127.0.0.1:\(port)/ws"))
+        let badWS = URLSession.shared.webSocketTask(with: wsURL)
+        badWS.resume()
+        try await badWS.send(.string("{\"type\":\"auth\",\"pin\":\"wrong!\"}"))
+        if case let .string(reply) = try await badWS.receive() {
+            #expect(reply.contains("\"auth_err\""))
+        } else {
+            Issue.record("Expected auth_err text frame")
+        }
+        badWS.cancel(with: .goingAway, reason: nil)
+
+        let goodWS = URLSession.shared.webSocketTask(with: wsURL)
+        goodWS.resume()
+        try await goodWS.send(.string("{\"type\":\"auth\",\"pin\":\"\(controller.pin)\"}"))
+        if case let .string(reply) = try await goodWS.receive() {
+            #expect(reply.contains("\"auth_ok\""))
+        } else {
+            Issue.record("Expected auth_ok text frame")
+        }
+        for _ in 0..<20 where controller.connectedCount == 0 {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(controller.connectedCount == 1)
+
+        goodWS.cancel(with: .normalClosure, reason: nil)
+        controller.stop()
+        #expect(!controller.isRunning && controller.connectedCount == 0)
+    }
+}
