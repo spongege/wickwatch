@@ -3,15 +3,26 @@ import Testing
 @testable import Wickwatch
 
 struct SessionDeadlineTests {
+    @Test func acceptsContinuousTypingAndPastedClockTimes() {
+        for input in ["1537", "15:37", " １５：３７ "] {
+            #expect(parseSessionTime(input) == DateComponents(hour: 15, minute: 37, second: 0))
+        }
+        #expect(parseSessionTime("930") == parseSessionTime("9:30"))
+        for invalid in ["", "9", "15:3", "24:00", "2360", "1:537", "1a:00"] {
+            #expect(parseSessionTime(invalid) == nil)
+        }
+    }
+
     @Test func nextAndTomorrowUseThePreviewedLocalMinute() throws {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = try #require(TimeZone(secondsFromGMT: 0))
-        let clock = Date(timeIntervalSince1970: 3_600) // 01:00 UTC
+        let clock = try #require(parseSessionTime("01:00"))
+        let oneAM = Date(timeIntervalSince1970: 3_600)
         let midnight = Date(timeIntervalSince1970: 0)
         let nextDay = midnight.addingTimeInterval(86_400 + 3_600)
-        #expect(SessionDeadlineDay.next.deadline(clock: clock, after: midnight, calendar: calendar) == clock)
+        #expect(SessionDeadlineDay.next.deadline(clock: clock, after: midnight, calendar: calendar) == oneAM)
         #expect(SessionDeadlineDay.tomorrow.deadline(clock: clock, after: midnight, calendar: calendar) == nextDay)
-        #expect(SessionDeadlineDay.next.deadline(clock: clock, after: clock, calendar: calendar) == nextDay)
+        #expect(SessionDeadlineDay.next.deadline(clock: clock, after: oneAM, calendar: calendar) == nextDay)
     }
 
     @Test func missingAndRepeatedLocalHoursRespectTheSelectedDay() throws {
@@ -20,12 +31,12 @@ struct SessionDeadlineTests {
         let iso = ISO8601DateFormatter()
         func date(_ value: String) throws -> Date { try #require(iso.date(from: value)) }
         let beforeSpring = try date("2026-03-07T23:00:00Z")
-        let halfPastTwo = try date("2026-03-07T10:30:00Z")
+        let halfPastTwo = try #require(parseSessionTime("02:30"))
         #expect(SessionDeadlineDay.tomorrow.deadline(clock: halfPastTwo, after: beforeSpring, calendar: calendar) == nil)
-        let firstHalfPastOne = try date("2026-11-01T08:30:00Z")
+        let halfPastOne = try #require(parseSessionTime("01:30"))
         let secondHalfPastOne = try date("2026-11-01T09:30:00Z")
         let between = try date("2026-11-01T08:45:00Z")
-        #expect(SessionDeadlineDay.next.deadline(clock: firstHalfPastOne, after: between, calendar: calendar) == secondHalfPastOne)
+        #expect(SessionDeadlineDay.next.deadline(clock: halfPastOne, after: between, calendar: calendar) == secondHalfPastOne)
     }
 }
 

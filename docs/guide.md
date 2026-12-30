@@ -2,14 +2,14 @@
 
 [简体中文](guide.zh-CN.md) · [Project overview](../README.md) · [Downloads](https://github.com/spongege/wickwatch/releases/latest)
 
-This guide covers **Wickwatch 0.8.0 (build 13)**. Use **Session** to set an end time, start a scene or see why the Mac is awake. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
+This guide covers **Wickwatch 0.8.1 (build 14)**. Use **Session** to set an end time, start a scene or see why the Mac is awake. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
 
 ## 1. Install, update and reopen
 
 1. Check **Apple menu → About This Mac**: download `arm64` for Apple silicon or `x86_64` for Intel (both require macOS 14 or later), along with the matching `.sha256` file from the same release.
 2. Verify the download before unzipping:
    ```sh
-   shasum -a 256 -c Wickwatch-0.8.0-macOS-arm64.zip.sha256
+   shasum -a 256 -c Wickwatch-0.8.1-macOS-arm64.zip.sha256
    # Verify signature structure after installing
    codesign --verify --strict /Applications/Wickwatch.app
    ```
@@ -49,7 +49,7 @@ While open, the hero header displays live **battery %, power source, thermal sta
 
 ### End at a specific time
 
-Choose **Session → Set end time…**, or the same item in the right-click menu. Enter the local time. **Next occurrence** picks today if the time is still ahead, or tomorrow if it has passed. Choose **Tomorrow** to select the next day explicitly. Check the displayed day, date and time, then click **Start until this time**. This starts immediately or changes the deadline of the current manual session.
+Choose **Session → Set end time…**, or the same item in the right-click menu. Type the local time in one 24-hour field. Both `0930` and `09:30` mean 09:30, and both `1537` and `15:37` mean 15:37. **Next occurrence** picks today if the time is still ahead, or tomorrow if it has passed. Choose **Tomorrow** to select the next day explicitly. Check the displayed day, date and time, then press Return or click **Start until this time**. This starts immediately or changes the deadline of the current manual session.
 
 ### Scenes and reminders
 
@@ -142,7 +142,7 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 9. Capability reference
 
-| Area | Available in v0.8.0 | Scope & boundaries |
+| Area | Available in v0.8.1 | Scope & boundaries |
 | --- | --- | --- |
 | Manual watch | Duration presets, local end time, presentation and background scenes, +15/+30-minute extensions, optional notification, delayed start and daily stats. | macOS still controls explicit sleep, shutdown and lid behavior. |
 | Displays and privacy | Five-second disconnect countdown, virtual HiDPI desktop, per-display switches, immediate display sleep and system-lock recovery. | Uses session-scoped CoreGraphics display configuration. Wickwatch shows an advisory for base M3 hardware. |

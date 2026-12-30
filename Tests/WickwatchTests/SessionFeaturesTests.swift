@@ -56,14 +56,18 @@ struct SessionFeaturesTests {
         #expect(model.hold == .trigger && !model.manual && model.effectiveKeepDisplay)
     }
 
-    @Test func automaticPauseKeepsManualDeadlineAndReevaluatesLiveConditions() async throws {
+    @Test func automaticPauseKeepsManualDeadlineAndReevaluatesLiveConditions() throws {
         let domain = "Wickwatch.feature-tests." + UUID().uuidString
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
         var activeIDs: Set<String> = ["org.example.demo"]
         let monitor = SmartTriggerMonitor(prefs: prefs, readACPower: { true }, readRunningBundleIDs: { activeIDs })
         monitor.addWatchedApp(WatchedApp(bundleID: "org.example.demo", name: "Example"))
-        let model = LampState(prefs: prefs, triggers: monitor, powerLimited: { _ in false })
+        let start = Date()
+        var elapsed: TimeInterval = 0
+        let model = LampState(prefs: prefs, triggers: monitor,
+                              scanTime: { ScanInstant(date: start.addingTimeInterval(elapsed), uptime: elapsed) },
+                              powerLimited: { _ in false })
         defer { model.stop() }
         model.launch()
         let target = Date().addingTimeInterval(600)
@@ -78,12 +82,14 @@ struct SessionFeaturesTests {
         activeIDs = []
         model.pauseAutomatic(until: nil)
         #expect(!model.active && model.scheduledWake == nil)
-        model.pauseAutomatic(until: Date().addingTimeInterval(0.15))
+        let resumeAt = start.addingTimeInterval(3_600)
+        model.pauseAutomatic(until: resumeAt)
+        let resumeTimer = try #require(model.clock)
+        #expect(resumeTimer.isValid && resumeTimer.fireDate == resumeAt)
         activeIDs = ["org.example.demo"]
-        let timeout = ContinuousClock.now + .seconds(3)
-        while model.automaticPausedUntil != nil, ContinuousClock.now < timeout {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        elapsed = 3_600
+        resumeTimer.fire()
+        #expect(model.automaticPausedUntil == nil)
         #expect(model.active && model.hold == .trigger && model.watchReasons == ["Example"])
     }
 

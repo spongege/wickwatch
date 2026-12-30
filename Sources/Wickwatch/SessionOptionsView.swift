@@ -52,6 +52,18 @@ func sessionDateLabel(_ date: Date, locale: Locale) -> String {
     date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
 }
 
+func parseSessionTime(_ input: String) -> DateComponents? {
+    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        .folding(options: .widthInsensitive, locale: nil)
+    let digits = text.replacingOccurrences(of: ":", with: "")
+    guard (3...4).contains(digits.count),
+          digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+    let hours = digits.dropLast(2), minutes = digits.suffix(2)
+    guard text == digits || text == "\(hours):\(minutes)",
+          let hour = Int(hours), hour < 24, let minute = Int(minutes), minute < 60 else { return nil }
+    return DateComponents(hour: hour, minute: minute, second: 0)
+}
+
 enum SessionDeadlineDay: CaseIterable {
     case next, tomorrow
 
@@ -62,16 +74,14 @@ enum SessionDeadlineDay: CaseIterable {
         }
     }
 
-    func deadline(clock: Date, after now: Date, calendar: Calendar = .current) -> Date? {
+    func deadline(clock: DateComponents, after now: Date, calendar: Calendar = .current) -> Date? {
         // Search civil time so "tomorrow" and repeated hours work across daylight-saving changes.
         let today = calendar.startOfDay(for: now)
         guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
-        var time = calendar.dateComponents([.hour, .minute], from: clock)
-        time.second = 0
         func occurrence(on day: Date) -> Date? {
             let start = day.addingTimeInterval(-1)
             for repeated in [Calendar.RepeatedTimePolicy.first, .last] {
-                if let date = calendar.nextDate(after: start, matching: time, matchingPolicy: .strict,
+                if let date = calendar.nextDate(after: start, matching: clock, matchingPolicy: .strict,
                                                 repeatedTimePolicy: repeated, direction: .forward),
                    calendar.isDate(date, inSameDayAs: day), date > now { return date }
             }
@@ -203,40 +213,54 @@ struct SessionOptionsDetail: View {
 private struct DeadlineEditor: View {
     let apply: (Date) -> Void
     @ViewState private var day = SessionDeadlineDay.next
-    @ViewState private var time = Date().addingTimeInterval(3_600)
+    @ViewState private var input = ""
     @ViewState private var reference = Date()
+    @ViewState private var suggestedTime = Calendar.current.dateComponents([.hour, .minute], from: Date().addingTimeInterval(3_600))
+    @FocusState private var editingTime: Bool
     @Environment(\.locale) private var locale
     @Environment(\.panelPalette) private var palette
 
     var body: some View {
-        let deadline = day.deadline(clock: time, after: reference)
+        let suggestion = String(format: "%02d:%02d", suggestedTime.hour ?? 0, suggestedTime.minute ?? 0)
+        let clock = parseSessionTime(input.isEmpty ? suggestion : input)
+        let deadline = clock.flatMap { day.deadline(clock: $0, after: reference) }
         Text(tr("Keep awake until", "守候到指定时刻")).font(.headline)
         Picker(tr("Day", "日期"), selection: $day) {
             ForEach(SessionDeadlineDay.allCases, id: \.self) { option in Text(option.title).tag(option) }
         }
         .pickerStyle(.segmented)
-        DatePicker(tr("Local time", "本地时间"), selection: $time, displayedComponents: .hourAndMinute)
-            .datePickerStyle(.field)
+        HStack {
+            Text(tr("Local time (24h)", "本地时间（24 小时制）"))
+            Spacer()
+            TextField(tr("Local time", "本地时间"), text: $input, prompt: Text(verbatim: suggestion))
+                .textFieldStyle(.roundedBorder)
+                .font(.body.monospacedDigit())
+                .frame(width: 90)
+                .focused($editingTime)
+                .accessibilityIdentifier("session-deadline-time")
+                .help(tr("Enter 1537 or 15:37, then press Return.", "输入 1537 或 15:37，按回车确认。"))
+                .onSubmit { submit(clock, preview: deadline) }
+        }
         if let deadline {
             let today = Calendar.current.isDate(deadline, inSameDayAs: reference)
             Text((today ? tr("Today · ", "今天 · ") : tr("Tomorrow · ", "明天 · "))
                  + sessionDateLabel(deadline, locale: locale))
                 .font(.callout).monospacedDigit()
+        } else if clock == nil {
+            Text(tr("Enter a 24-hour time, such as 1537 or 15:37.", "请输入 24 小时制时间，例如 1537 或 15:37。"))
+                .font(.callout).foregroundStyle(.secondary)
         } else {
             Text(tr("This local time does not occur on that day. Choose another time.",
                     "当地当日没有这个时刻，请选择其他时间。"))
                 .font(.callout).foregroundStyle(palette.caution)
         }
         Button(tr("Start until this time", "守候至此时")) {
-            let now = Date()
-            reference = now
-            // If the displayed deadline has just elapsed, show the new date before accepting it.
-            guard let deadline, deadline == day.deadline(clock: time, after: now) else { return }
-            apply(deadline)
+            submit(clock, preview: deadline)
         }
         .disabled(deadline == nil)
         .modifier(PanelActionStyle(palette: palette))
-        .onChange(of: time) { reference = Date() }
+        .onAppear { editingTime = true }
+        .onChange(of: input) { reference = Date() }
         .onChange(of: day) { reference = Date() }
         .task(id: deadline) {
             guard let deadline else { return }
@@ -246,6 +270,14 @@ private struct DeadlineEditor: View {
             } catch { }
         }
         .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)) { _ in reference = Date() }
+    }
+
+    private func submit(_ clock: DateComponents?, preview: Date?) {
+        let now = Date()
+        reference = now
+        // A midnight or minute rollover can change the date shown while the field is open.
+        guard let clock, let preview, preview == day.deadline(clock: clock, after: now) else { return }
+        apply(preview)
     }
 }
 

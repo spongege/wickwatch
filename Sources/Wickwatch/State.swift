@@ -463,7 +463,9 @@ final class LampState: ObservableObject {
     }
 
     private func reconcilePower() {
-        if let deadline = automaticPausedUntil, deadline <= Date() {
+        let instant = scanTime()
+        let now = instant.date
+        if let deadline = automaticPausedUntil, deadline <= now {
             automaticPausedUntil = nil
             prefs.removeObject(forKey: "pauseAutomaticUntil")
             triggers.evaluate(notify: false)
@@ -471,11 +473,9 @@ final class LampState: ObservableObject {
         guard running, needsAutomaticWatch else {
             nextPowerCheck = nil
             if limited { limited = false }
-            refresh()
+            refresh(at: now)
             return
         }
-        let instant = scanTime()
-        let now = instant.date
         updatePower(at: now)
         if mode != .off, sampleTask == nil, !limited, (nextSample ?? now) <= now { beginSample(at: instant) }
         refresh(at: now)

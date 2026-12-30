@@ -1,6 +1,6 @@
 # Wickwatch · 守芯
 
-[English](README.md) · [下载 macOS 版](https://github.com/spongege/wickwatch/releases/latest) · [性能实测](docs/performance.md) · [详细使用手册](docs/guide.zh-CN.md) · [0.8.0 更新说明](docs/releases/v0.8.0.md)
+[English](README.md) · [下载 macOS 版](https://github.com/spongege/wickwatch/releases/latest) · [性能实测](docs/performance.md) · [详细使用手册](docs/guide.zh-CN.md) · [0.8.1 更新说明](docs/releases/v0.8.1.md)
 
 Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或远程操作时，可以从桌面或菜单栏开始限时守候，也可以让运行中的应用或外接电源自动保持 Mac 唤醒。需要防窥时，Wickwatch 可将桌面移到虚拟 HiDPI 显示器，再断开物理屏。
 
@@ -23,7 +23,7 @@ Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或�
 ## 安装
 
 1. 从同一版 Release 下载 macOS 应用 ZIP 和对应的 `.sha256` 校验文件。Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`。系统要求 macOS 14 或更新版本。
-2. 在下载目录校验：`shasum -a 256 -c Wickwatch-0.8.0-macOS-arm64.zip.sha256`。
+2. 在下载目录校验：`shasum -a 256 -c Wickwatch-0.8.1-macOS-arm64.zip.sha256`。
 3. 解压，将 **Wickwatch.app** 移至「应用程序」并打开。首次启动时手动守候与自动检测默认关闭。
 
 发布包采用 ad-hoc 签名，未经 Apple 公证。首次打开下载的应用时，macOS 可能要求你在「系统设置 → 隐私与安全性」确认。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
@@ -44,7 +44,7 @@ Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或�
 | 从其他设备远程连接 | **连接** → 实时 `:5900` 状态与共享地址 | 一眼确认屏幕共享是否就绪，复制 `vnc://` 地址、出示二维码或复制可选浏览器控制端命令。 |
 | 终端自动化与应急恢复 | `--for`、`--run`、`--wait-pid`、`--restore-displays` | 按时长、命令或进程号独立守候，或通过 SSH 恢复物理屏。 |
 
-点按桌面提灯或菜单栏图标可打开或收起面板。右键或按住 Control 点按，可查看倒计时、切换时长、延长守候或控制屏幕。「设置截止时刻…」直接打开选时面板。「守候选项」可启动场景、暂停自动守候 1 小时或立即恢复，也能选择仅本次跟随的应用、查看「为什么在守候？」。按 **Esc** 或点击面板外可收起面板。
+点按桌面提灯或菜单栏图标可打开或收起面板。右键或按住 Control 点按，可查看倒计时、切换时长、延长守候或控制屏幕。打开「设置截止时刻…」，直接输入 `1537` 或 `15:37`，按回车即可。「守候选项」可启动场景、暂停自动守候 1 小时或立即恢复，也能选择仅本次跟随的应用、查看「为什么在守候？」。按 **Esc** 或点击面板外可收起面板。
 
 ### 快捷操作与个性化
 
@@ -58,7 +58,7 @@ Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或�
 
 在「连接」页选择 Bonjour 名称、局域网 IP 或可达的 VPN 地址；顶部状态胶囊会即时检测本机 `5900` 端口是否监听，省去排错猜谜。复制 `vnc://` 地址或出示二维码供另一台 Mac 或 VNC 客户端连接。
 
-如需在浏览器中控制，在**操作电脑（macOS 或 Linux）**下载 **Wickwatch-0.8.0-Browser.zip** 及校验文件，核对解压后运行被控 Mac「连接」页复制的命令：
+如需在浏览器中控制，在**操作电脑（macOS 或 Linux）**下载 **Wickwatch-0.8.1-Browser.zip** 及校验文件，核对解压后运行被控 Mac「连接」页复制的命令：
 
 ```sh
 python3 Tools/Browser/install.py --connect 'studio.local'
