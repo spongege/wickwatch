@@ -4,7 +4,7 @@
 
 Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或远程操作时，可以从桌面或菜单栏开始限时守候，也可以让运行中的应用或外接电源自动保持 Mac 唤醒。需要防窥时，Wickwatch 可将桌面移到虚拟 HiDPI 显示器，再断开物理屏。
 
-<p align="center"><img src="panel.png" width="436" alt="macOS 上 Wickwatch 0.9.0 的简体中文守候面板，使用海绵宝宝主题"></p>
+<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.0/panel.png" width="436" alt="macOS 上 Wickwatch 0.9.0 的简体中文守候面板，使用海绵宝宝主题"></p>
 
 ## 主题
 

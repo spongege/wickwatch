@@ -4,7 +4,7 @@
 
 Wickwatch is a native macOS app that keeps your Mac awake while a build, a coding agent or a remote session is running. Start a timed session from the desktop lantern or menu bar, or let an app or AC power keep watch. For remote work, Wickwatch can move the desktop to a virtual HiDPI display and disconnect the physical screens.
 
-<p align="center"><img src="docs/panel-en.png" width="436" alt="Wickwatch 0.9.0 Session panel on macOS in English with the Bleach theme"></p>
+<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.0/panel-en.png" width="436" alt="Wickwatch 0.9.0 Session panel on macOS in English with the Bleach theme"></p>
 
 ## Themes
 

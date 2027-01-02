@@ -29,13 +29,20 @@ struct WatchHistory {
         prune(in: prefs, asOf: now, calendar: calendar)
     }
 
-    private func cutoff(asOf now: Date, calendar: Calendar) -> Date {
-        let today = calendar.startOfDay(for: now)
-        return calendar.date(byAdding: .day, value: -6, to: today) ?? today
+    private func localDays(asOf now: Date, calendar: Calendar) -> [DateInterval] {
+        var result: [DateInterval] = []
+        var cursor = now
+        for _ in 0..<7 {
+            guard let day = calendar.dateInterval(of: .day, for: cursor) else { break }
+            result.append(day)
+            // A local day can start at 01:00. Step into the previous day, then resolve its own start.
+            cursor = day.start.addingTimeInterval(-1)
+        }
+        return result
     }
 
     mutating func prune(in prefs: UserDefaults, asOf now: Date, calendar: Calendar = .current) {
-        let oldest = cutoff(asOf: now, calendar: calendar)
+        guard let oldest = localDays(asOf: now, calendar: calendar).last?.start else { return }
         guard intervals.contains(where: { $0.start < oldest }) else { return }
         intervals = intervals.compactMap {
             $0.end > oldest ? DateInterval(start: max(oldest, $0.start), end: $0.end) : nil
@@ -45,7 +52,7 @@ struct WatchHistory {
 
     mutating func record(start: Date, end: Date, in prefs: UserDefaults, calendar: Calendar = .current) {
         guard end > start else { return }
-        let oldest = cutoff(asOf: end, calendar: calendar)
+        guard let oldest = localDays(asOf: end, calendar: calendar).last?.start else { return }
         var ranges = intervals.filter { $0.end > oldest }
         ranges.append(DateInterval(start: max(start, oldest), end: end))
         // A backwards clock change can result in overlapping wall-clock ranges.
@@ -72,10 +79,8 @@ struct WatchHistory {
 
     /// Calendar days (not 24-hour slices) handle timezone changes and both DST transitions.
     func days(ongoingSince: Date?, asOf now: Date, calendar: Calendar = .current) -> [Day] {
-        var days: [Day] = []
-        var day = calendar.startOfDay(for: now)
-        for _ in 0..<7 {
-            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+        localDays(asOf: now, calendar: calendar).map { boundary in
+            let day = boundary.start, next = boundary.end
             let until = min(next, now)
             var segments = intervals.compactMap { range -> Segment? in
                 let start = max(range.start, day), end = min(range.end, until)
@@ -93,10 +98,7 @@ struct WatchHistory {
                     segments.append(Segment(start: mergedStart, end: until, ongoing: activeToday))
                 }
             }
-            days.append(Day(date: day, end: next, segments: segments.reversed()))
-            guard let previous = calendar.date(byAdding: .day, value: -1, to: day) else { break }
-            day = previous
+            return Day(date: day, end: next, segments: segments.reversed())
         }
-        return days
     }
 }

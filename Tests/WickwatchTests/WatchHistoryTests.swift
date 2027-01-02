@@ -53,8 +53,10 @@ struct WatchHistoryTests {
         history.record(start: oldest.addingTimeInterval(-3_600), end: now, in: prefs, calendar: calendar)
         let days = history.days(ongoingSince: nil, asOf: now, calendar: calendar)
         #expect(days.last?.date == oldest && history.intervals.first?.start == oldest)
-        #expect(days.first { $0.date == spring }?.duration == 23 * 3_600)
-        #expect(days.first { $0.date == monday }?.duration == 24 * 3_600)
+        let springDay = try #require(days.first { $0.date == spring })
+        let mondayDay = try #require(days.first { $0.date == monday })
+        #expect(springDay.duration == TimeInterval(23 * 3_600))
+        #expect(mondayDay.duration == TimeInterval(24 * 3_600))
         let fall = try date("2026-11-01T00:00:00-07:00")
         let afterFall = try date("2026-11-02T00:05:00-08:00")
         let expired = WatchHistory(prefs: prefs, now: afterFall, calendar: calendar)
@@ -78,6 +80,27 @@ struct WatchHistoryTests {
         #expect(overlapping[0].segments.count == 1 && overlapping[0].duration == 2_000)
         history.record(start: second, end: now, in: prefs, calendar: calendar)
         #expect(history.intervals == [DateInterval(start: first, end: now)])
+    }
+
+    @Test func midnightDSTTransitionDoesNotShiftAdjacentDaysOrTheRetentionCutoff() throws {
+        let name = "Wickwatch.history-tests." + UUID().uuidString
+        let prefs = try #require(UserDefaults(suiteName: name))
+        defer { prefs.removePersistentDomain(forName: name) }
+        let calendar = try calendar("America/Havana")
+        let oldest = try date("2026-03-02T00:00:00-05:00")
+        let sunday = try date("2026-03-08T01:00:00-04:00") // Local midnight was skipped.
+        let monday = try date("2026-03-09T00:00:00-04:00")
+        let now = monday.addingTimeInterval(1_800)
+        var history = WatchHistory(prefs: prefs, now: sunday, calendar: calendar)
+        history.record(start: oldest.addingTimeInterval(-100), end: sunday, in: prefs, calendar: calendar)
+        #expect(history.intervals.first?.start == oldest)
+        let days = history.days(ongoingSince: sunday, asOf: now, calendar: calendar)
+        #expect(days.count == 7)
+        #expect(days[0].date == monday && days[0].duration == 1_800)
+        #expect(days[1].date == sunday && days[1].end == monday && days[1].duration == 23 * 3_600)
+        for (newer, older) in zip(days, days.dropFirst()) {
+            #expect(older.end == newer.date)
+        }
     }
 
     @Test @MainActor func switchingDurationsDoesNotSplitHistoryAndNormalQuitFinishesOnce() throws {

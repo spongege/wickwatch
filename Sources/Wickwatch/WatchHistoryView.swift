@@ -33,6 +33,8 @@ struct WatchHistoryView: View {
             }
         } else {
             ForEach(recorded) { day in
+                let zone = calendar.timeZone
+                let showOffset = zone.secondsFromGMT(for: day.date) != zone.secondsFromGMT(for: day.end.addingTimeInterval(-1))
                 PanelCard {
                     HStack(alignment: .firstTextBaseline) {
                         Text(dayTitle(day.date, now: now)).font(.headline)
@@ -45,8 +47,8 @@ struct WatchHistoryView: View {
                     ForEach(day.segments) { segment in
                         Divider()
                         HStack {
-                            let start = clock(segment.start)
-                            let end = segment.end == day.end ? "24:00" : clock(segment.end)
+                            let start = clock(segment.start, showOffset: showOffset)
+                            let end = segment.end == day.end ? "24:00" : clock(segment.end, showOffset: showOffset)
                             let label = segment.ongoing ? start + tr(" – Now", " – 至今") : start + " – " + end
                             Text(label).font(.body.monospacedDigit())
                             Spacer()
@@ -81,7 +83,8 @@ struct WatchHistoryView: View {
             }
             .frame(height: 5)
             HStack {
-                Text(verbatim: "00:00")
+                Text(verbatim: String(format: "%02d:%02d", calendar.component(.hour, from: day.date),
+                                      calendar.component(.minute, from: day.date)))
                 Spacer()
                 Text(verbatim: "24:00")
             }
@@ -98,9 +101,13 @@ struct WatchHistoryView: View {
         return date.formatted(.dateTime.locale(locale).month(.abbreviated).day().weekday(.abbreviated))
     }
 
-    private func clock(_ date: Date) -> String {
-        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale,
-                                        calendar: calendar, timeZone: calendar.timeZone))
+    private func clock(_ date: Date, showOffset: Bool) -> String {
+        let time = date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale,
+                                                   calendar: calendar, timeZone: calendar.timeZone))
+        guard showOffset else { return time }
+        let minutes = calendar.timeZone.secondsFromGMT(for: date) / 60
+        let offset = String(format: "%02d:%02d", abs(minutes) / 60, abs(minutes) % 60)
+        return time + " UTC" + (minutes < 0 ? "−" : "+") + offset
     }
 
     private func duration(_ seconds: TimeInterval) -> String {
