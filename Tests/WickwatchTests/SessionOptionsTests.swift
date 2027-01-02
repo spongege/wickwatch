@@ -42,6 +42,15 @@ struct SessionDeadlineTests {
 
 @MainActor
 struct SessionOptionsMenuTests {
+    @Test func copiesTheDisplayedCommandUsingTheInstalledExecutable() {
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let command = WatchCommand.duration(minutes: 90, keepDisplay: true)
+        #expect(command.argumentsText == "--for 90m --display")
+        #expect(WatchCommand.copy(command.shellCommand, to: pasteboard))
+        #expect(pasteboard.string(forType: .string) == command.shellCommand)
+    }
+
     @Test func menuRoutesToEditorsWithoutQueryingRunningAppsAndAppliesScenesAndPause() throws {
         _ = NSApplication.shared
         let domain = "Wickwatch.session-options." + UUID().uuidString
@@ -68,12 +77,12 @@ struct SessionOptionsMenuTests {
             menu.performActionForItem(at: menu.index(of: item))
             presenter.menuNeedsUpdate(root)
         }
-        for destination in [SessionDestination.deadline, .reasons, .followApp] {
+        for destination in [SessionDestination.deadline, .reasons, .followApp, .history] {
             form.page = .connect
             #expect(form.sessionDestination == nil)
             try choose(destination.title, in: destination == .deadline ? root : options)
         }
-        #expect(opened == [.deadline, .reasons, .followApp])
+        #expect(opened == [.deadline, .reasons, .followApp, .history])
         #expect(appReads == 0 && presenter.countdownTimer == nil)
 
         for scene in SessionScene.allCases {

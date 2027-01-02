@@ -248,9 +248,11 @@ private struct DisconnectCard: View {
     private var mark: String {
         switch theme {
         case .classic: return "flame.fill"
+        case .spongeBob: return "drop.fill"
         case .onePiece: return "location.north.fill"
         case .naruto: return "leaf.fill"
         case .titan: return "shield.lefthalf.filled"
+        case .bleach: return "moon.fill"
         }
     }
 

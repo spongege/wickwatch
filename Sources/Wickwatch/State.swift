@@ -69,7 +69,10 @@ final class LampState: ObservableObject {
     private(set) var sampleTask: Task<Void, Never>?
     private var names: Set<String>
     private var running = false
+    private var sleeping = false
+    private var sleepObserver: NSObjectProtocol?
     private var wakeObserver: NSObjectProtocol?
+    private var dayObserver: NSObjectProtocol?
     private var clockObserver: NSObjectProtocol?
     private var lastStatus: MenuStatus?
 
@@ -120,7 +123,8 @@ final class LampState: ObservableObject {
     }
 
     private var generation = 0
-    private var sessionBegan: Date?
+    @Published private(set) var sessionBegan: Date?
+    private(set) var watchHistory: WatchHistory
     @Published private(set) var hold: Hold = .none
     @Published private(set) var agents = [String]()
     @Published private(set) var limited = false
@@ -187,6 +191,7 @@ final class LampState: ObservableObject {
     var appearanceChanged: (() -> Void)?
     var onSessionEnded: (() -> Void)?
     var manual: Bool { end != nil || waiting }
+    var manualUsesDeadline: Bool { policy.manualUsesDeadline }
     var active: Bool { hold != .none && error.isEmpty }
     var canExtend: Bool { policy.canExtend(at: Date()) }
     var selectedMinutes: Int? {
@@ -239,6 +244,7 @@ final class LampState: ObservableObject {
         extra = savedNames
         lastSession = prefs.object(forKey: "lastDuration") as? Double
         dailyStats = DailyWatchStats.load(from: prefs)
+        watchHistory = WatchHistory(prefs: prefs)
 
         self.triggers.onTriggerChanged = { [weak self] in
             self?.reconcilePower()
@@ -311,10 +317,29 @@ final class LampState: ObservableObject {
         guard !running else { return }
         running = true
         triggers.start()
+        sleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.sleeping = true
+                self.recordEnd(at: Date())
+            }
+        }
         wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.timebaseChanged() }
+            MainActor.assumeIsolated {
+                self?.sleeping = false
+                self?.timebaseChanged()
+            }
+        }
+        dayObserver = NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.watchHistory.prune(in: self.prefs, asOf: Date())
+                self.dailyStats = DailyWatchStats.load(from: self.prefs)
+            }
         }
         clockObserver = NotificationCenter.default.addObserver(
             forName: .NSSystemClockDidChange, object: nil, queue: .main
@@ -336,8 +361,13 @@ final class LampState: ObservableObject {
         if scene != nil { scene = nil }
         if !watchReasons.isEmpty { watchReasons = [] }
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        if let sleepObserver { NSWorkspace.shared.notificationCenter.removeObserver(sleepObserver) }
+        if let dayObserver { NotificationCenter.default.removeObserver(dayObserver) }
         if let clockObserver { NotificationCenter.default.removeObserver(clockObserver) }
         wakeObserver = nil
+        sleepObserver = nil
+        dayObserver = nil
+        sleeping = false
         clockObserver = nil
         clock?.invalidate()
         clock = nil
@@ -568,7 +598,8 @@ final class LampState: ObservableObject {
         let duration = max(0, date.timeIntervalSince(started))
         lastSession = duration
         prefs.set(duration, forKey: "lastDuration")
-        dailyStats = DailyWatchStats.record(duration: duration, in: prefs, now: date)
+        dailyStats = DailyWatchStats.record(start: started, end: date, in: prefs)
+        watchHistory.record(start: started, end: date, in: prefs)
         sessionBegan = nil
     }
 
@@ -607,7 +638,7 @@ final class LampState: ObservableObject {
         if watchReasons != reasons { watchReasons = reasons }
         if reminderAuthorized { reminders?.setDeadline(active ? end : nil) }
         if waiting != pending { waiting = pending }
-        if active, sessionBegan == nil { sessionBegan = date }
+        if active, !sleeping, sessionBegan == nil { sessionBegan = date }
         if !active {
             recordEnd(at: date)
             if wasActive { onSessionEnded?() }

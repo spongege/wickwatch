@@ -110,6 +110,7 @@ struct ProcessScanner {
 
 struct WatchPolicy {
     var manualUntil: Date?
+    private(set) var manualUsesDeadline = false
     var manualStarted: Date?
     var pendingMinutes: Int?
     private(set) var lastSignal: Date?
@@ -154,6 +155,7 @@ struct WatchPolicy {
     }
 
     mutating func start(minutes: Int, now: Date, waitForIdle: Bool) {
+        manualUsesDeadline = false
         pendingMinutes = waitForIdle ? minutes : nil
         manualStarted = waitForIdle ? nil : now
         manualUntil = waitForIdle ? nil : Self.end(minutes, now)
@@ -161,6 +163,7 @@ struct WatchPolicy {
 
     mutating func start(until deadline: Date, now: Date) {
         guard deadline > now else { return }
+        manualUsesDeadline = true
         pendingMinutes = nil
         manualStarted = now
         manualUntil = deadline
@@ -168,6 +171,7 @@ struct WatchPolicy {
 
     /// Seamlessly change the active or pending manual session duration without dropping the hold.
     mutating func rescheduleManual(minutes: Int, now: Date) {
+        manualUsesDeadline = false
         if pendingMinutes != nil {
             pendingMinutes = minutes
             return

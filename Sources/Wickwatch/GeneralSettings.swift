@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 enum WickwatchTheme: String, CaseIterable, Sendable {
-    case classic, onePiece, naruto, titan
+    case classic, spongeBob, titan, onePiece, naruto, bleach
 
     static let preference = "interfaceTheme"
 
@@ -13,10 +13,12 @@ enum WickwatchTheme: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .classic: return tr("Classic", "经典")
+        case .classic: return tr("Default", "默认")
+        case .spongeBob: return tr("SpongeBob", "海绵宝宝")
+        case .titan: return tr("Attack on Titan", "进击的巨人")
         case .onePiece: return tr("One Piece", "海贼王")
         case .naruto: return tr("Naruto", "火影忍者")
-        case .titan: return tr("Attack on Titan", "进击的巨人")
+        case .bleach: return tr("Bleach", "死神")
         }
     }
 }

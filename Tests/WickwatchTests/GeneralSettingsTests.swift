@@ -16,13 +16,14 @@ struct GeneralSettingsTests {
         settings.setAppearance(.dark)
         var changes: [WickwatchTheme] = []
         settings.onThemeChange = { changes.append($0) }
-        for choice in [WickwatchTheme.onePiece, .naruto, .titan, .classic] {
+        #expect(WickwatchTheme.allCases.map(\.rawValue) == ["classic", "spongeBob", "titan", "onePiece", "naruto", "bleach"])
+        for choice in Array(WickwatchTheme.allCases.dropFirst()) + [.classic] {
             settings.theme = choice
             settings.theme = choice
             let reopened = GeneralSettingsModel(prefs: prefs)
             #expect(reopened.theme == choice && reopened.appearance == .dark)
         }
-        #expect(changes == [.onePiece, .naruto, .titan, .classic])
+        #expect(changes == [.spongeBob, .titan, .onePiece, .naruto, .bleach, .classic])
     }
 
     @Test func interfacePreferencesUseOnlySuppliedDomainAndLanguageChangesAtRelaunch() throws {

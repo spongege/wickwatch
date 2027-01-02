@@ -1,6 +1,6 @@
 import SwiftUI
 
-private func ink(_ rgb: UInt32) -> Color {
+func ink(_ rgb: UInt32) -> Color {
     Color(.sRGB, red: Double((rgb >> 16) & 255) / 255,
           green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
 }
@@ -34,6 +34,22 @@ struct PanelPalette {
             headerEnd = ink(0x1F3D40)
             cardRadius = 12
             controlRadius = 8
+            titleDesign = .rounded
+        case .spongeBob:
+            paper = dark ? ink(0x102D30) : ink(0xE4F3E9)
+            card = dark ? ink(0x163A3E) : ink(0xF8FCED)
+            chrome = dark ? ink(0x123539) : ink(0xCDE9DC)
+            border = dark ? ink(0x4B7674) : ink(0x89B4A9)
+            accent = dark ? ink(0x8CE6D1) : ink(0x11625F)
+            selection = dark ? ink(0x235354) : ink(0xC5E8D5)
+            motif = dark ? ink(0xF7D769) : ink(0x8A670F)
+            positive = dark ? ink(0xA1E3C2) : ink(0x26613D)
+            caution = dark ? ink(0xF5C982) : ink(0x824D15)
+            privacy = dark ? ink(0x9ACFF8) : ink(0x315B85)
+            headerStart = ink(0x0A4249)
+            headerEnd = ink(0x187079)
+            cardRadius = 17
+            controlRadius = 11
             titleDesign = .rounded
         case .onePiece:
             paper = dark ? ink(0x13232D) : ink(0xF2EDDF)
@@ -83,6 +99,22 @@ struct PanelPalette {
             cardRadius = 7
             controlRadius = 5
             titleDesign = .serif
+        case .bleach:
+            paper = dark ? ink(0x211F26) : ink(0xEEEBEB)
+            card = dark ? ink(0x2B2930) : ink(0xFFFBF6)
+            chrome = dark ? ink(0x26242B) : ink(0xE0DCDD)
+            border = dark ? ink(0x685E68) : ink(0xB5AAAC)
+            accent = dark ? ink(0xFFAD91) : ink(0x983B32)
+            selection = dark ? ink(0x4C3134) : ink(0xF1D9D1)
+            motif = dark ? ink(0xE9947F) : ink(0x933C32)
+            positive = dark ? ink(0xA7D4BA) : ink(0x3D644F)
+            caution = dark ? ink(0xF2CA8B) : ink(0x80591A)
+            privacy = dark ? ink(0xC8BFE6) : ink(0x604F82)
+            headerStart = ink(0x161720)
+            headerEnd = ink(0x37303A)
+            cardRadius = 5
+            controlRadius = 5
+            titleDesign = .serif
         }
     }
 }
@@ -111,15 +143,72 @@ struct HeaderIllustration: View {
             drawing.translateBy(x: size.width - 213 * scale, y: 0)
             drawing.scaleBy(x: scale, y: scale)
             switch theme {
+            case .spongeBob: lagoon(in: drawing)
             case .onePiece: seaChart(in: drawing)
             case .naruto: ridgePrint(in: drawing)
             case .titan: ramparts(in: drawing)
+            case .bleach: inkMoon(in: drawing)
             case .classic: break
             }
         }
         .clipped()
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    // Bikini Bottom's flower-shaped sky, reflected light and sandbank.
+    private func lagoon(in context: GraphicsContext) {
+        let seafoam = ink(0xAAE8D7)
+        for (x, y, size) in [(67.0, 32.0, 16.0), (151.0, -1.0, 25.0), (202.0, 55.0, 13.0)] {
+            var flower = context
+            flower.translateBy(x: x, y: y)
+            flower.scaleBy(x: size, y: size)
+            var outline = Path()
+            // Repeat one rounded petal around the central ring.
+            for petal in 0..<5 {
+                let a = Double(petal) * .pi * 2 / 5
+                func point(_ angle: Double, _ radius: Double) -> CGPoint {
+                    CGPoint(x: cos(a + angle) * radius, y: sin(a + angle) * radius)
+                }
+                if petal == 0 { outline.move(to: point(0, 0.42)) }
+                outline.addCurve(to: point(.pi * 2 / 5, 0.42),
+                                 control1: point(0.15, 1.23), control2: point(1.10, 1.23))
+            }
+            outline.closeSubpath()
+            outline.addEllipse(in: CGRect(x: -0.17, y: -0.17, width: 0.34, height: 0.34))
+            flower.stroke(outline, with: .color(seafoam.opacity(0.55)), lineWidth: 1.15 / size)
+        }
+        for bubble in [CGRect(x: 109, y: 47, width: 11, height: 11),
+                       CGRect(x: 118, y: 39, width: 4, height: 4), CGRect(x: 32, y: 66, width: 7, height: 7)] {
+            context.stroke(Path(ellipseIn: bubble), with: .color(seafoam.opacity(0.62)), lineWidth: 0.9)
+        }
+        var bank = Path()
+        bank.move(to: CGPoint(x: 13, y: 101))
+        bank.addCurve(to: CGPoint(x: 220, y: 79), control1: CGPoint(x: 66, y: 71), control2: CGPoint(x: 144, y: 106))
+        bank.addLine(to: CGPoint(x: 220, y: 103))
+        bank.closeSubpath()
+        context.fill(bank, with: .color(ink(0xD9CA77).opacity(0.30)))
+    }
+
+    private func inkMoon(in context: GraphicsContext) {
+        var crescent = Path()
+        crescent.move(to: CGPoint(x: 98, y: 2))
+        crescent.addQuadCurve(to: CGPoint(x: 196, y: 82), control: CGPoint(x: 83, y: 111))
+        crescent.addQuadCurve(to: CGPoint(x: 98, y: 2), control: CGPoint(x: 99, y: 98))
+        crescent.closeSubpath()
+        context.fill(crescent, with: .color(ink(0xEDE5DA).opacity(0.64)))
+        var strokes = Path()
+        strokes.move(to: CGPoint(x: 14, y: 104))
+        strokes.addLines([CGPoint(x: 191, y: -7), CGPoint(x: 150, y: 29), CGPoint(x: 179, y: 15),
+                          CGPoint(x: 57, y: 92), CGPoint(x: 82, y: 71)])
+        strokes.closeSubpath()
+        context.fill(strokes, with: .color(ink(0xC94E3B).opacity(0.68)))
+        var dryBrush = Path()
+        for offset in [0, 4, 11] {
+            dryBrush.move(to: CGPoint(x: 80 + offset, y: 98))
+            dryBrush.addLine(to: CGPoint(x: 202 + offset, y: 16))
+        }
+        context.stroke(dryBrush, with: .color(ink(0xDDD5CB).opacity(0.43)), lineWidth: 0.7)
     }
 
     // Three concentric defensive walls above a crenellated limestone parapet.
@@ -282,6 +371,14 @@ struct CardCornerMark: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         switch theme {
+        case .spongeBob:
+            path.addEllipse(in: CGRect(x: rect.maxX - 6, y: rect.minY, width: 5, height: 5))
+            path.addEllipse(in: CGRect(x: rect.minX + 1, y: rect.maxY - 3.5, width: 2.5, height: 2.5))
+        case .bleach:
+            path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.maxX - 3, y: rect.minY))
+            path.move(to: CGPoint(x: rect.midX + 2, y: rect.maxY - 1))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY + 3))
         case .onePiece:
             // Two brass registration ticks from the printed chart.
             path.move(to: CGPoint(x: rect.minX, y: rect.minY))

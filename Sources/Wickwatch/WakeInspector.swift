@@ -153,6 +153,13 @@ struct DailyWatchStats: Equatable {
     }
 
     @discardableResult
+    static func record(start: Date, end: Date, in prefs: UserDefaults,
+                       calendar: Calendar = .current) -> Self {
+        let dayStart = calendar.startOfDay(for: end)
+        return record(duration: end.timeIntervalSince(max(start, dayStart)), in: prefs, now: end, calendar: calendar)
+    }
+
+    @discardableResult
     static func record(duration: TimeInterval, in prefs: UserDefaults, now: Date = Date(),
                        calendar: Calendar = .current) -> Self {
         guard duration >= 1 else { return load(from: prefs, now: now, calendar: calendar) }

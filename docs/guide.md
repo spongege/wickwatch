@@ -2,14 +2,14 @@
 
 [简体中文](guide.zh-CN.md) · [Project overview](../README.md) · [Downloads](https://github.com/spongege/wickwatch/releases/latest)
 
-This guide covers **Wickwatch 0.8.1 (build 14)**. Use **Session** to set an end time, start a scene or see why the Mac is awake. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
+This guide covers **Wickwatch 0.9.0 (build 15)**. Use **Session** to set an end time, copy a watch command or review the last seven days of watches. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
 
 ## 1. Install, update and reopen
 
 1. Check **Apple menu → About This Mac**: download `arm64` for Apple silicon or `x86_64` for Intel (both require macOS 14 or later), along with the matching `.sha256` file from the same release.
 2. Verify the download before unzipping:
    ```sh
-   shasum -a 256 -c Wickwatch-0.8.1-macOS-arm64.zip.sha256
+   shasum -a 256 -c Wickwatch-0.9.0-macOS-arm64.zip.sha256
    # Verify signature structure after installing
    codesign --verify --strict /Applications/Wickwatch.app
    ```
@@ -45,11 +45,27 @@ While open, the hero header displays live **battery %, power source, thermal sta
 3. Extend running finite sessions by **+15m** or **+30m**.
 4. **Keep the display on** selects between `PreventUserIdleDisplaySleep` and `PreventUserIdleSystemSleep`.
 5. **Start when idle** delays countdown start until 1, 2, 4, 5 (default), 10, or 15 minutes pass without keyboard/mouse input.
-6. **Today’s summary & System sleep blockers**: View today’s accumulated watch minutes and session count, or expand **System sleep blockers** to query `IOPMCopyAssertionsByProcess` on demand (zero subprocesses, zero background polling) and inspect every process currently preventing macOS sleep.
+6. Expand **System sleep blockers** to see which processes currently hold a macOS sleep assertion. Wickwatch reads the list on demand with `IOPMCopyAssertionsByProcess`.
+
+### Copy a manual watch command
+
+Beside the duration controls, the panel shows a short command for the selected preset or running manual session, such as `Wickwatch --for 30m --display`. Click **Copy command** to include the path to the installed app. With Wickwatch in Applications, the clipboard contains `'/Applications/Wickwatch.app/Contents/MacOS/Wickwatch' --for 30m --display`. Paste it into Terminal and press Return to start an independent watch. The adjacent **…** menu holds the fixed examples for watching a command or PID, watching for 30 minutes and restoring displays.
+
+A duration command runs for its full displayed duration from the time you start it. If you extend **Background task for 2 hours** by 15 minutes, the row reads `Wickwatch --for 135m`. **Present for 1 hour** gives `Wickwatch --for 60m --display` because the scene keeps the display on. If only an automatic rule is active, or a watch is set to start on idle and has yet to begin, the row explains why copying is unavailable.
 
 ### End at a specific time
 
 Choose **Session → Set end time…**, or the same item in the right-click menu. Type the local time in one 24-hour field. Both `0930` and `09:30` mean 09:30, and both `1537` and `15:37` mean 15:37. **Next occurrence** picks today if the time is still ahead, or tomorrow if it has passed. Choose **Tomorrow** to select the next day explicitly. Check the displayed day, date and time, then press Return or click **Start until this time**. This starts immediately or changes the deadline of the current manual session.
+
+To use the preview in Terminal, click **Copy command** directly below the date. For example, if the preview shows January 3, 2027 at 15:37, it copies `--until 15:37 --on 2027-01-03` with the installed executable path. The command is valid until that deadline. When a clock change makes the local time ambiguous, Wickwatch copies an exact UTC timestamp. A deadline between whole minutes also uses the timestamp form.
+
+### Read the 7-day watch history
+
+Open **Session → 7-day watch history** or right-click either icon and choose **Watch options → 7-day watch history**. The view covers today and the previous six local dates. **Today** and **Yesterday** appear alongside their dates. Each recorded day shows its total, interval count and a timeline from 00:00 to 24:00. Rows below the timeline give each interval’s start, end and duration. A live interval ends at **Now** and is marked **In progress**.
+
+Local midnight splits an overnight watch. For example, a watch from 23:40 yesterday to 00:30 today contributes 20 minutes to yesterday and 30 minutes to today. If the Mac sleeps, the interval closes. A new interval starts on wake if the desktop watch is still active, so time asleep is excluded.
+
+History stays on this Mac and includes manual and automatic desktop watches. Detailed intervals begin with the first desktop watch after installing or upgrading to 0.9.0. Earlier versions saved daily totals without start or end times. Standalone terminal watches create no history entries.
 
 ### Scenes and reminders
 
@@ -76,7 +92,7 @@ Choose **Display → Disconnect physical display** to keep a virtual desktop ava
 3. **Virtual resolution presets**: **Match main display** (default), **1920 × 1080 HiDPI (16:9)**, **2560 × 1440 HiDPI (16:9)**, or **1440 × 900 HiDPI (16:10)**.
 4. **Restore physical displays**
    - **Lock macOS.** With **Display → Restore physical displays on system lock** enabled (the default), press **Control–Command–Q (⌃⌘Q)** or choose **Apple menu → Lock Screen**. On a Mac with Touch ID, a key press that actually locks macOS triggers the same recovery. Wickwatch reconnects the screens and restores their saved brightness. The Mac stays at the lock screen and requires normal authentication. You can turn off lock-triggered recovery for a remote session that should stay dark.
-   - **Optional global shortcut.** Physical display disconnect is unassigned by default in 0.8.0. To toggle disconnect/restore from the keyboard, assign a shortcut in **Settings → Global shortcuts**. An explicitly saved binding is preserved on upgrade.
+   - **Optional global shortcut.** Physical display disconnect is unassigned by default. To toggle disconnect/restore from the keyboard, assign a shortcut in **Settings → Global shortcuts**. An explicitly saved binding is preserved on upgrade.
    - **Restore when the session ends** is on by default. If an automatic hold remains after the manual session ends, restoration waits until the Mac is no longer on watch.
    - **Auto-restore on system wake** (default on): Reconnects displays on wake (disable for headless remote hosts).
    - **Quit, signal & crash recovery**: `applicationWillTerminate` and `SIGTERM`/`SIGINT` handlers synchronously restore displays; relaunching after an abrupt kill automatically recovers persisted display IDs.
@@ -118,8 +134,18 @@ Opening **Connect** or pressing **Refresh** probes loopback port `5900` and show
 
 ## 7. Borderless panel, custom lantern size/opacity & settings (**Settings** tab)
 
-Choose **Interface theme** at the top of **Settings** (⌘5). Alternatively, right-click or Control-click the desktop lantern or menu bar icon, open **Interface theme**, and select a theme. A checkmark follows the active theme in both menus. Classic retains the copper lantern, One Piece uses a red-banded straw hat and nautical chart, Naruto uses a Leaf emblem and ink landscape, and **Attack on Titan** pairs the Survey Corps’ Wings of Freedom insignia with ramparts. The five tabs, desktop companion, status item and built-in browser controls update together. You can switch during a session or while a phone is connected. A new installation or an upgrade without a saved theme starts in Classic. **General → Appearance** controls light and dark independently. The menu bar uses a single-color version of the selected emblem so it stays legible over the desktop.
+Choose **Settings → Interface theme** (⌘5), or right-click either icon and open **Interface theme**. A checkmark identifies your selection. The choices appear in this order.
 
+| Theme | Artwork |
+| --- | --- |
+| Default | Copper lantern |
+| SpongeBob | Yellow sponge face and red tie against a turquoise undersea backdrop |
+| Attack on Titan | Survey Corps’ Wings of Freedom and ramparts |
+| One Piece | Red-banded straw hat and nautical chart |
+| Naruto | Leaf emblem and ink landscape |
+| Bleach | Bone-white Hollow mask with ink-black and vermilion accents |
+
+The panel, desktop lantern, menu bar icon, display disconnect countdown and built-in browser controls update together, even during a watch or a connected browser session. A new installation or an upgrade without a saved theme starts in **Default**. **General → Appearance** controls light and dark independently. The menu bar uses a single-color version of the selected emblem.
 
 - **Borderless floating panel**: Opens as a clean rounded floating card without standard title-bar traffic lights; click anywhere outside, switch apps, or press `Esc` to dismiss while keeping active sessions and drafts.
 - **Desktop lantern size & opacity**: Presets **Compact 40 pt (default) / Small 64 pt / Original 83 pt / Large 104 pt**, plus a continuous **28–120 pt** custom size slider and **20%–100%** live opacity slider. Optional outer-edge tucking and 4-button hover toolbar (below / left / right).
@@ -129,10 +155,15 @@ Choose **Interface theme** at the top of **Settings** (⌘5). Alternatively, rig
 
 ## 8. CLI reference
 
+A duration accepts whole seconds (`s`), minutes (`m` or no suffix) or hours (`h`), from one second to twelve hours. Use `--for unlimited` for an open-ended watch. With a local deadline, `--until HH:MM` picks the next occurrence, `--tomorrow` selects the next local day and `--on YYYY-MM-DD` fixes a specific local date. A past dated deadline is rejected. Add `--display` to a duration or deadline to keep the display on as well.
+
 ```sh
 wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 "$wick" --for 30                  # keep awake for 30 minutes
 "$wick" --for 2h --display        # also keep displays awake
+"$wick" --for unlimited           # end with Control-C
+"$wick" --until 15:37             # next local occurrence of 15:37
+"$wick" --until 09:30 --tomorrow --display
 "$wick" --run swift test          # stay awake for a command, forwarding its exit code
 "$wick" --wait-pid 12345          # stay awake until PID exits
 "$wick" --restore-displays        # reconnect soft-disconnected displays & restore brightness
@@ -142,9 +173,10 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 9. Capability reference
 
-| Area | Available in v0.8.1 | Scope & boundaries |
+| Area | Available in v0.9.0 | Scope & boundaries |
 | --- | --- | --- |
-| Manual watch | Duration presets, local end time, presentation and background scenes, +15/+30-minute extensions, optional notification, delayed start and daily stats. | macOS still controls explicit sleep, shutdown and lid behavior. |
+| Manual watch | Duration presets, local end times, copyable commands, scenes, +15/+30-minute extensions, optional notification and delayed start. | macOS still controls explicit sleep, shutdown and lid behavior. |
+| Watch history | Start and end times, durations and active intervals over the last seven local dates. | Recorded by the desktop app on this Mac. |
 | Displays and privacy | Five-second disconnect countdown, virtual HiDPI desktop, per-display switches, immediate display sleep and system-lock recovery. | Uses session-scoped CoreGraphics display configuration. Wickwatch shows an advisory for base M3 hardware. |
 | Smart automation | Agent detection, recurring and one-time app watches, AC triggers, timed pause and an explanation of all active reasons. | Battery and thermal protection can suspend automatic holds. Manual holds remain independent. |
 | System insight | Live header telemetry (battery, thermal, displays), on-demand **System sleep blockers** (`IOPMCopyAssertionsByProcess`), live `:5900` sharing probe. | Read on demand while the panel is open; zero background sampling when closed. |

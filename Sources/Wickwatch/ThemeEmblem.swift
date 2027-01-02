@@ -57,9 +57,11 @@ enum ThemeEmblem {
     static func draw(in context: GraphicsContext, theme: WickwatchTheme, lit: Bool, privacy: Bool) {
         switch theme {
         case .classic: return
+        case .spongeBob: SpongePortrait.draw(in: context)
         case .onePiece: drawStrawHat(in: context, lit: lit)
         case .naruto: drawHeadband(in: context, lit: lit)
         case .titan: ScoutInsignia.draw(in: context, lit: lit)
+        case .bleach: HollowMask.draw(in: context)
         }
         if lit || privacy { drawStateBadge(in: context, privacy: privacy) }
     }
@@ -186,6 +188,7 @@ enum ThemeEmblem {
         c.setLineJoin(.round)
         switch theme {
         case .classic: break
+        case .spongeBob: SpongePortrait.drawMenuGlyph(in: c, lit: lit)
         case .onePiece:
             c.translateBy(x: 0.25, y: -1.5)
             c.scaleBy(x: 0.163, y: 0.195)
@@ -208,6 +211,8 @@ enum ThemeEmblem {
             if lit { c.fillEllipse(in: CGRect(x: 80, y: 74, width: 12, height: 12)) }
         case .titan:
             ScoutInsignia.drawMenuGlyph(in: c, lit: lit)
+        case .bleach:
+            HollowMask.drawMenuGlyph(in: c, lit: lit)
         }
     }
 }

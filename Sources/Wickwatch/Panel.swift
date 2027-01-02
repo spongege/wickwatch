@@ -20,6 +20,9 @@ enum PanelPage: Int, CaseIterable {
 
     func symbol(for theme: WickwatchTheme) -> String {
         switch (self, theme) {
+        case (.session, .spongeBob): return "water.waves"
+        case (.agents, .spongeBob): return "circle.hexagongrid"
+        case (.connect, .spongeBob): return "bubble.left.and.bubble.right"
         case (.session, .onePiece): return "safari"
         case (.agents, .onePiece): return "binoculars"
         case (.connect, .onePiece): return "antenna.radiowaves.left.and.right"
@@ -29,6 +32,9 @@ enum PanelPage: Int, CaseIterable {
         case (.session, .titan): return "shield.lefthalf.filled"
         case (.agents, .titan): return "binoculars"
         case (.connect, .titan): return "antenna.radiowaves.left.and.right"
+        case (.session, .bleach): return "moon.fill"
+        case (.agents, .bleach): return "bolt.horizontal"
+        case (.connect, .bleach): return "wave.3.right"
         default: break
         }
         switch self {
@@ -364,7 +370,6 @@ private struct AlignedToggleRow: View {
 private struct SessionControls: View {
     @ObservedObject var model: LampState
     let form: PanelInputs
-    @ViewState private var commandCopied = false
     @ViewState private var showAssertions = false
     @ViewState private var assertions = [PowerAssertionEntry]()
     @Environment(\.panelPalette) private var palette
@@ -452,6 +457,8 @@ private struct SessionControls: View {
                 }
             }
 
+            WatchCommandRow(command: model.currentWatchCommand, unavailable: model.watchCommandUnavailableReason)
+
             Divider()
             Button { form.openSession(.deadline) } label: {
                 Label(SessionDestination.deadline.title, systemImage: "clock")
@@ -497,43 +504,33 @@ private struct SessionControls: View {
             .help(SessionDestination.reasons.title)
         }
 
-        SessionOptionsView(model: model, form: form)
-
-        // CLI copy + Today / Last Watch summary
-        HStack {
-            Menu {
-                Button(tr("Run a command", "随命令守候")) { copyExample("--run swift test") }
-                Button(tr("Watch an existing process", "守候已有进程")) { copyExample("--wait-pid 12345") }
-                Button(tr("Keep awake for 30 minutes", "守候 30 分钟")) { copyExample("--for 30m") }
-                Divider()
-                Button(tr("Restore physical displays (SSH recovery)", "恢复物理显示器（SSH 应急）")) { copyExample("--restore-displays") }
-            } label: {
-                Label(commandCopied ? tr("Command copied", "已复制命令") : tr("Copy CLI", "复制命令行"),
-                      systemImage: commandCopied ? "checkmark" : "terminal")
-            } primaryAction: {
-                copyExample("--run swift test")
-            }.menuStyle(.borderlessButton).fixedSize()
-
-            Spacer()
-
-            if model.dailyStats.sessionCount > 0 {
-                let mins = max(1, model.dailyStats.totalMinutes)
-                Label(tr("Today · \(mins)m (\(model.dailyStats.sessionCount))",
-                         "今日 · \(mins) 分钟（\(model.dailyStats.sessionCount) 次）"),
-                      systemImage: "chart.bar.fill")
-                    .foregroundStyle(.secondary)
-            } else if let previous = model.lastSession {
-                let minutes = max(1, Int(ceil(previous / 60)))
-                Label(tr("Last watch · \(minutes) min", "上次守候 · \(minutes) 分钟"), systemImage: "clock.arrow.circlepath")
-                    .foregroundStyle(.secondary)
+        Button {
+            form.openSession(.history)
+        } label: {
+            HStack(spacing: 8) {
+                Label(SessionDestination.history.title, systemImage: "clock.arrow.circlepath")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                if model.dailyStats.sessionCount > 0 {
+                    let mins = max(1, model.dailyStats.totalMinutes)
+                    Text(tr("Today · \(mins)m", "今日 · \(mins) 分钟"))
+                        .monospacedDigit()
+                } else if let previous = model.lastSession {
+                    let mins = max(1, Int(ceil(previous / 60)))
+                    Text(tr("Last watch · \(mins)m", "上次 · \(mins) 分钟"))
+                        .monospacedDigit()
+                }
+                Image(systemName: "chevron.forward").font(.caption.bold())
             }
+            .font(.caption)
+            .foregroundStyle(palette.accent)
+            .padding(.vertical, 6).padding(.horizontal, 3)
+            .contentShape(Rectangle())
         }
-        .font(.caption)
-        .padding(.horizontal, 3)
-        .task(id: commandCopied) {
-            guard commandCopied else { return }
-            do { try await Task.sleep(for: .seconds(2)); commandCopied = false } catch { }
-        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("session-history")
+
+        SessionOptionsView(model: model, form: form)
 
         // On-demand System Wake Assertion Inspector (zero background polling!)
         PanelCard {
@@ -592,12 +589,7 @@ private struct SessionControls: View {
         }
     }
 
-    private func copyExample(_ arguments: String) {
-        guard let executable = Bundle.main.executableURL?.path else { return }
-        let quoted = "'" + executable.replacingOccurrences(of: "'", with: "'\\''") + "'"
-        NSPasteboard.general.clearContents()
-        commandCopied = NSPasteboard.general.setString(quoted + " " + arguments, forType: .string)
-    }
+
 }
 
 private struct DisplayControls: View {

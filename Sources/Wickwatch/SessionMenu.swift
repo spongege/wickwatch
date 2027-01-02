@@ -15,6 +15,7 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     private let durationSubmenu = NSMenu(title: tr("Duration", "守候时长"))
     private var durationItems: [(SessionLength, NSMenuItem)] = []
     private let watchMenu = NSMenu(title: tr("Watch options", "守候选项"))
+    private let copyCurrent = NSMenuItem(title: tr("Copy current command", "复制当前守候命令"), action: #selector(copyWatchCommand), keyEquivalent: "")
     private let pause = NSMenuItem(title: "", action: #selector(toggleAutomaticPause), keyEquivalent: "")
     private var sceneItems: [(SessionScene, NSMenuItem)] = []
     private let extend15 = NSMenuItem(title: tr("Extend by 15 minutes", "延长 15 分钟"), action: #selector(extendQuarterHour), keyEquivalent: "")
@@ -83,10 +84,13 @@ final class SessionMenu: NSObject, NSMenuDelegate {
             sceneItems.append((scene, item))
         }
         watchMenu.addItem(.separator())
+        copyCurrent.target = self
+        watchMenu.addItem(copyCurrent)
         pause.target = self
         watchMenu.addItem(pause)
         watchMenu.addItem(withTitle: SessionDestination.followApp.title, action: #selector(chooseApp), keyEquivalent: "").target = self
         watchMenu.addItem(withTitle: SessionDestination.reasons.title, action: #selector(showReasons), keyEquivalent: "").target = self
+        watchMenu.addItem(withTitle: SessionDestination.history.title, action: #selector(showHistory), keyEquivalent: "").target = self
         menu.addItem(withTitle: watchMenu.title, action: nil, keyEquivalent: "").submenu = watchMenu
         menu.addItem(.separator())
         themeMenu.autoenablesItems = false
@@ -136,6 +140,8 @@ final class SessionMenu: NSObject, NSMenuDelegate {
 
     private func refresh() {
         refreshImages(for: general.theme)
+        copyCurrent.toolTip = model.watchCommandUnavailableReason
+        copyCurrent.isEnabled = copyCurrent.toolTip == nil
         let now = Date()
         var title: String
         if !model.error.isEmpty {
@@ -285,6 +291,10 @@ final class SessionMenu: NSObject, NSMenuDelegate {
     @objc private func toggleManual() { model.toggleManualSession() }
     @objc private func chooseDeadline() { show(.deadline) }
     @objc private func showReasons() { show(.reasons) }
+    @objc private func showHistory() { show(.history) }
+    @objc private func copyWatchCommand() {
+        if let command = model.currentWatchCommand { WatchCommand.copy(command.shellCommand) }
+    }
     @objc private func chooseApp() { show(.followApp) }
 
     private func show(_ destination: SessionDestination) {

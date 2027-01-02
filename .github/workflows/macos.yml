@@ -33,8 +33,44 @@ jobs:
       - name: Record closed-panel CPU and memory
         if: matrix.runner != 'macos-15-intel'
         run: python3 Tests/Performance/desktop.py dist/Wickwatch.app --seconds 15 --scenario idle
+  session-panels:
+    if: github.ref_type == 'tag'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the native app
+        run: make app
+      - name: Capture both localized Session panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=dist/Wickwatch.app
+          # Give this runner's screenshot app its own language preferences.
+          domain="io.github.spongege.wickwatch.preview.$GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $domain" "$app/Contents/Info.plist"
+          codesign --force --sign - "$app"
+          trap 'defaults delete "$domain" >/dev/null 2>&1 || true; rm -f "$RUNNER_TEMP/session-preview.log"' EXIT
+          output="$RUNNER_TEMP/session-panels"
+          mkdir "$output"
+          capture() {
+            local language=$1 theme=$2 filename=$3
+            defaults write "$domain" interfaceLanguage -string "$language"
+            WICKWATCH_DOC_THEME="$theme" "$app/Contents/MacOS/Wickwatch" --ui-check "$output/$filename" |
+              tee "$RUNNER_TEMP/session-preview.log"
+            grep -Fxq "Session preview: $language / $theme / --for 30m" "$RUNNER_TEMP/session-preview.log"
+          }
+          capture chinese spongeBob panel.png
+          capture english bleach panel-en.png
+          bash .github/scripts/check-panels.sh "$output"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: session-panels
+          path: ${{ runner.temp }}/session-panels/*.png
+          if-no-files-found: error
   release:
     if: github.ref_type == 'tag'
+    needs: session-panels
     runs-on: macos-15-intel
     timeout-minutes: 30
     permissions:
@@ -54,7 +90,11 @@ jobs:
             .github/scripts/check-archive.sh archive
             .github/scripts/check-archive.sh verify-archive
           done
-      - name: Verify both archives and publish
+      - uses: actions/download-artifact@v7
+        with:
+          name: session-panels
+          path: dist/session-panels
+      - name: Verify release assets and publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -65,6 +105,8 @@ jobs:
           done
           python3 Tools/Browser/package.py "${GITHUB_REF_NAME#v}"
           (cd dist && shasum -a 256 -c "Wickwatch-${GITHUB_REF_NAME#v}-Browser.zip.sha256")
+          bash .github/scripts/check-panels.sh dist/session-panels
           gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.zip.sha256 \
+            dist/session-panels/panel.png dist/session-panels/panel-en.png \
             --verify-tag --title "Wickwatch $GITHUB_REF_NAME" \
             --notes-file "docs/releases/$GITHUB_REF_NAME.md"

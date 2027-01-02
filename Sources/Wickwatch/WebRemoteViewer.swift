@@ -22,6 +22,25 @@ enum WebRemoteViewer {
   --radius:18px; --key-radius:9px; --pill:999px;
   --title-font:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
 }
+:root[data-theme="spongeBob"] {
+  color-scheme:light;
+  --bg:#0a4249; --stage:#082d32; --card:#f1fbf6; --field:#fcfffd; --chrome:#e3f5ef;
+  --text:#163e40; --muted:#426566; --accent:#09676c; --on-accent:#f5fffc;
+  --line:#73938c; --key:#cde7df; --gold:#f9cc4d; --danger:#812e2b; --danger-bg:#f7dcce;
+  --warn:#54390b; --warn-bg:#ffe193; --cursor:#12757a;
+  --backdrop:radial-gradient(ellipse at 78% 12%,#368a8b,transparent 56%),linear-gradient(155deg,#187079,#0a4249 75%);
+  --masthead:linear-gradient(110deg,#0a4249,#187079);
+  --radius:16px; --key-radius:10px; --pill:16px;
+}
+:root[data-theme="titan"] {
+  --bg:#192821; --stage:#101b16; --card:#26372e; --field:#192a23; --chrome:#21332b;
+  --text:#f3f2e5; --muted:#c2cbbc; --accent:#c5d6a6; --on-accent:#1c3122;
+  --line:#647567; --key:#344a3e; --gold:#d2b878; --danger:#ffc3ad; --danger-bg:#563931;
+  --warn:#f9eed7; --warn-bg:#584a34; --cursor:#92aa78;
+  --backdrop:linear-gradient(143deg,#193126,#3b5242 52%,#17241f);
+  --radius:8px; --key-radius:5px; --pill:8px;
+  --title-font:Georgia,"Songti SC","Songti TC",serif;
+}
 :root[data-theme="onePiece"] {
   --bg:#12374a; --stage:#081923; --card:#14394b; --field:#0d2839; --chrome:#102e40;
   --text:#f1ebdc; --muted:#b8cece; --accent:#e2b568; --on-accent:#292111;
@@ -41,14 +60,30 @@ enum WebRemoteViewer {
   --radius:6px; --key-radius:4px; --pill:6px;
   --title-font:"Hiragino Mincho ProN","Songti SC",Georgia,serif;
 }
-:root[data-theme="titan"] {
-  --bg:#192821; --stage:#101b16; --card:#26372e; --field:#192a23; --chrome:#21332b;
-  --text:#f3f2e5; --muted:#c2cbbc; --accent:#c5d6a6; --on-accent:#1c3122;
-  --line:#647567; --key:#344a3e; --gold:#d2b878; --danger:#ffc3ad; --danger-bg:#563931;
-  --warn:#f9eed7; --warn-bg:#584a34; --cursor:#92aa78;
-  --backdrop:linear-gradient(143deg,#193126,#3b5242 52%,#17241f);
-  --radius:8px; --key-radius:5px; --pill:8px;
-  --title-font:Georgia,"Songti SC","Songti TC",serif;
+:root[data-theme="bleach"] {
+  color-scheme:light;
+  --bg:#161720; --stage:#0d0e13; --card:#f7f7f9; --field:#fff; --chrome:#eeedf1;
+  --text:#20212a; --muted:#5d5c67; --accent:#a32d22; --on-accent:#fffaf7;
+  --line:#85828c; --key:#dedde4; --gold:#df5945; --danger:#852b29; --danger-bg:#f7dcda;
+  --warn:#633815; --warn-bg:#ffe0ad; --cursor:#ae392c;
+  --backdrop:linear-gradient(148deg,#161720 22%,#37303a 65%,#20212a);
+  --masthead:linear-gradient(110deg,#161720,#37303a);
+  --radius:5px; --key-radius:3px; --pill:5px;
+  --title-font:"Hiragino Mincho ProN","Songti SC",Georgia,serif;
+}
+@media (prefers-color-scheme:dark) {
+  :root[data-theme="spongeBob"] {
+    color-scheme:dark;
+    --card:#173e41; --field:#103034; --chrome:#163a3e; --text:#ebfbf3; --muted:#b5d4cd;
+    --accent:#8fdfce; --on-accent:#103b3b; --line:#628880; --key:#285257;
+    --danger:#ffc4b2; --danger-bg:#59332f; --warn:#ffe193; --warn-bg:#55421d;
+  }
+  :root[data-theme="bleach"] {
+    color-scheme:dark;
+    --card:#24242d; --field:#191a22; --chrome:#202129; --text:#f3f2f6; --muted:#c3bfc9;
+    --accent:#ff9984; --on-accent:#311a18; --line:#777581; --key:#363640;
+    --danger:#ffc2b8; --danger-bg:#552c30; --warn:#ffdda6; --warn-bg:#503b29;
+  }
 }
 * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; user-select:none; -webkit-user-select:none }
 html,body { margin:0; width:100%; height:100%; background:var(--bg); color:var(--text);
@@ -65,7 +100,8 @@ button:active:not(:disabled) { opacity:.8 }
   letter-spacing:2px; text-transform:uppercase; margin-bottom:8px }
 .dot { width:7px; height:7px; border-radius:50%; background:var(--gold) }
 .emblem,.chart { display:none; pointer-events:none }
-[data-theme="onePiece"] .ocean,[data-theme="naruto"] .leaf,[data-theme="titan"] .scout { display:inline-block }
+[data-theme="spongeBob"] .sponge,[data-theme="titan"] .scout,[data-theme="onePiece"] .ocean,
+[data-theme="naruto"] .leaf,[data-theme="bleach"] .hollow { display:inline-block }
 :root:not([data-theme="classic"]) .dot { display:none }
 .emblem { width:48px; height:48px; flex:none }
 .chart { position:absolute; width:118px; height:74px; right:20px; top:12px; color:var(--gold); opacity:.45 }
@@ -75,6 +111,10 @@ button:active:not(:disabled) { opacity:.8 }
 [data-theme="naruto"] .card { border-top:6px solid #633329; border-bottom:3px solid #633329; box-shadow:inset 4px 0 #d8cabb,0 12px 34px #0004 }
 [data-theme="titan"] .card { border-top:2px solid var(--gold); outline:1px dashed #acb59a70; outline-offset:-6px }
 :root:not([data-theme="classic"]) .brand { margin-bottom:15px; gap:10px }
+:root:is([data-theme="spongeBob"],[data-theme="bleach"]) .brand { margin:-24px -24px 16px; padding:12px 18px;
+  border-radius:calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; border-bottom:2px solid var(--gold);
+  color:#fff; background:var(--masthead) }
+.brand .chart { position:static; width:72px; min-width:0; height:42px; margin-left:auto; flex:0 1 72px; opacity:1 }
 h1 { position:relative; margin:0 0 6px; font:650 22px/1.3 var(--title-font) }
 .sub { margin:0 0 18px; font-size:13px; color:var(--muted); line-height:1.5 }
 input.pin { width:100%; padding:13px 14px; border-radius:var(--key-radius); border:1px solid var(--line);
@@ -92,7 +132,8 @@ button.primary:disabled { opacity:.55 }
 #banner,#bar,#kbDrawer,#statusPill { border:1px solid var(--line); background:var(--chrome); color:var(--text) }
 #banner,#bar { border-radius:var(--pill) }
 #banner { position:fixed; top:max(10px,env(safe-area-inset-top)); left:50%; transform:translateX(-50%); padding:7px 12px; max-width:calc(100% - 20px); width:max-content;
-  font-size:12px; z-index:18; display:none; pointer-events:none }
+  font-size:12px; z-index:18; pointer-events:none }
+#banner:empty { padding:0; border:0 }
 .remoteControls { position:fixed; bottom:max(10px,env(safe-area-inset-bottom),calc(var(--keyboard-inset,0px) + 6px)); left:max(8px,env(safe-area-inset-left)); right:max(8px,env(safe-area-inset-right));
   display:flex; flex-direction:column; align-items:center; gap:6px; z-index:20; pointer-events:none }
 #bar { display:flex; align-items:center; gap:6px; padding:6px 8px; max-width:100%; overflow-x:auto; pointer-events:auto }
@@ -115,11 +156,46 @@ select.btn { appearance:none; -webkit-appearance:none }
 [data-theme="onePiece"] #bar,[data-theme="onePiece"] #kbDrawer { border-bottom:2px solid var(--gold) }
 [data-theme="naruto"] #bar,[data-theme="naruto"] #kbDrawer { border-left:4px solid #9d3e28 }
 [data-theme="titan"] #bar,[data-theme="titan"] #kbDrawer { border-top:2px solid var(--gold) }
+:is([data-theme="spongeBob"],[data-theme="bleach"]) :is(#bar,#kbDrawer) { border-top:2px solid var(--gold) }
+:is([data-theme="spongeBob"],[data-theme="bleach"]) #banner.warn { color:var(--warn); background:var(--warn-bg); border-color:currentColor }
+:is([data-theme="spongeBob"],[data-theme="bleach"]) #banner.danger { color:var(--danger); background:var(--danger-bg); border-color:currentColor }
+:is([data-theme="spongeBob"],[data-theme="bleach"]) button.primary:disabled { background:var(--key); color:var(--muted); opacity:1 }
 </style>
 </head>
 <body>
 <svg xmlns="http://www.w3.org/2000/svg" aria-hidden="true" width="0" height="0" style="position:absolute">
   <defs>
+    <symbol id="sponge-face" viewBox="0 0 52 52">
+      <g stroke="#483d2b" stroke-width="1.6" stroke-linejoin="round">
+        <path d="M5 8q-1-4 4-4 4 2 8 0 4-2 8 0 4 2 8 0 4-2 8 0 7-2 6 4-2 4 0 8 2 4 0 8-1 3 0 7 1 5-4 6H9q-6 0-4-6 1-4-1-8-1-3 1-7 1-4 0-8Z" fill="#ffdc47"/>
+        <path d="M7 35h38v7H7Z" fill="#fff9e5"/>
+        <path d="M7 41h38v6q-8 2-18 0-11 2-20 0Z" fill="#9b5e34"/>
+        <path d="m16 35 7 5 3-4 4 4 6-5" fill="#fff9e5"/>
+        <path d="m23 36 6 0-2 4 2 4-3 3-3-3 2-4Z" fill="#cc382f" stroke-width="1"/>
+      </g>
+      <g fill="#c89c26"><circle cx="9" cy="11" r="2.6"/><circle cx="42" cy="9" r="1.8"/>
+        <ellipse cx="9" cy="29" rx="2.8" ry="1.9"/><circle cx="42" cy="26" r="2.2"/></g>
+      <g fill="#fffdf1" stroke="#413a2f" stroke-width="1.4">
+        <path d="m14 10-2-3m6 2V5m4 5 2-3m5 3-2-3m6 2V5m4 5 2-3" fill="none" stroke-width="2" stroke-linecap="round"/>
+        <ellipse cx="18.7" cy="16.7" rx="7.7" ry="8"/><ellipse cx="33.3" cy="16.7" rx="7.7" ry="8"/>
+        <path d="M13 26q11 10 25-1" fill="none" stroke-linecap="round"/>
+        <path d="m21 29 4 1v4h-4Zm6 1 4-1v5h-4Z"/>
+      </g>
+      <g fill="#42a8da" stroke="#24536d" stroke-width=".9"><circle cx="20" cy="17" r="4.5"/><circle cx="32" cy="17" r="4.5"/></g>
+      <g fill="#262c31"><circle cx="20.5" cy="17" r="2.3"/><circle cx="31.5" cy="17" r="2.3"/></g>
+      <path d="M24 24q2-5 6-2 2 3-3 4" fill="#ffdc47" stroke="#715321" stroke-width="1.2" stroke-linecap="round"/>
+    </symbol>
+    <symbol id="hollow-mask" viewBox="0 0 52 52">
+      <path d="M12 5c15-6 32-1 35 12 3 8-1 14-6 19l-5 9-12 5-7-4 3-8-7 1 4-10-6 1 3-10-5-2 5-8Z"
+        fill="#f4f1e7" stroke="#202029" stroke-width="2.3" stroke-linejoin="round"/>
+      <g fill="#b73429"><path d="M16 5c8-2 18-1 24 4l-6 4C29 9 22 8 16 7Z"/>
+        <path d="M15 11c6 0 11 2 15 5l-6 3-10-6Z"/>
+        <path d="M45 24c-2 7-5 12-11 15l-4 1 7-10Z"/></g>
+      <path d="M16 24c10-1 19-5 27-10-1 9-8 17-19 17Z" fill="#202029"/>
+      <path d="m23 25 13-5q-5 8-11 7Z" fill="#ffb337"/>
+      <path d="m21 35 4-5 2 5-6 2Z" fill="#29272b"/>
+      <path d="m18 42 7 2 11-5m-13 4-1 4m5-4-1 4m5-6-1 4" fill="none" stroke="#38353b" stroke-width="1.5" stroke-linecap="round"/>
+    </symbol>
     <symbol id="hat" viewBox="0 0 52 52">
       <g transform="rotate(-13 26 26)" stroke-linecap="round" stroke-linejoin="round">
         <path d="M11 30c1-11 5-18 15-18s15 8 16 18" fill="#e2b568" stroke="#77542b" stroke-width="1.6"/>
@@ -147,9 +223,20 @@ select.btn { appearance:none; -webkit-appearance:none }
 <div id="auth">
   <div class="card">
     <div class="brand"><span class="dot"></span>
+      <svg class="emblem sponge" aria-hidden="true"><use href="#sponge-face"/></svg>
+      <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>
       <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
       <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>
-      <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>Wickwatch
+      <svg class="emblem hollow" aria-hidden="true"><use href="#hollow-mask"/></svg>Wickwatch
+      <svg class="chart sponge" viewBox="0 0 80 42" fill="none" stroke-width="1.6" aria-hidden="true">
+        <g stroke="#edadbc"><path d="M24 14C17 0 35-2 33 12c12-9 19 6 6 10 15 6 3 19-6 8 0 15-16 12-13-1-12 6-18-9-4-11-8-6-2-13 8-4Z"/>
+          <circle cx="28" cy="21" r="3.4"/></g>
+        <g stroke="#a5ded5"><circle cx="58" cy="22" r="7"/><circle cx="69" cy="8" r="3"/><circle cx="73" cy="32" r="2"/></g>
+      </svg>
+      <svg class="chart hollow" viewBox="0 0 80 42" aria-hidden="true">
+        <path d="M8 38C30 30 53 16 72 2 56 19 36 35 8 38Z" fill="#e1dfe0"/>
+        <path d="m34 36 32-19-14 12Zm23-4 13-10-6 7Z" fill="#e56854"/>
+      </svg>
     </div>
     <svg class="chart ocean" viewBox="0 0 118 74" fill="none" stroke="currentColor" aria-hidden="true">
       <g stroke-width=".7"><circle cx="82" cy="34" r="24"/><circle cx="82" cy="34" r="19"/>
@@ -167,36 +254,38 @@ select.btn { appearance:none; -webkit-appearance:none }
     </svg>
     <h1>连接到 Mac 桌面</h1>
     <p class="sub">输入 Mac 上 Wickwatch「连接」页显示的 6 位访问码，或直接扫描二维码免输连接。</p>
-    <input id="pinInput" class="pin" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code">
+    <input id="pinInput" class="pin" type="tel" inputmode="numeric" maxlength="6" placeholder="000000" autocomplete="one-time-code" aria-label="6 位访问码">
     <button id="connectBtn" class="primary">立即连接</button>
-    <div id="authErr"></div>
+    <div id="authErr" role="alert"></div>
   </div>
 </div>
 
+<div id="banner" role="status"></div>
 <div id="stage">
   <div id="canvasWrap"><canvas id="screen"></canvas></div>
   <div id="cursor"></div>
-  <div id="banner"></div>
   <div id="statusPill">
+    <svg class="emblem sponge" aria-hidden="true"><use href="#sponge-face"/></svg>
+    <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>
     <svg class="emblem ocean" aria-hidden="true"><use href="#hat"/></svg>
     <svg class="emblem leaf" aria-hidden="true"><use href="#village"/></svg>
-    <svg class="emblem scout" aria-hidden="true"><use href="#wings-of-freedom"/></svg>
+    <svg class="emblem hollow" aria-hidden="true"><use href="#hollow-mask"/></svg>
     <span id="statusText">连接中…</span>
   </div>
 
   <div class="remoteControls">
     <div id="kbDrawer">
       <div class="kbRow">
-        <input id="textIn" type="text" placeholder="输入中英文后点发送…" autocomplete="off" autocorrect="off" autocapitalize="off">
+        <input id="textIn" type="text" placeholder="输入中英文后点发送…" autocomplete="off" autocorrect="off" autocapitalize="off" aria-label="发送到 Mac 的文本">
         <button class="kbtn on" id="sendTextBtn">发送</button>
-        <button class="kbtn" data-key="Return">↵</button>
-        <button class="kbtn" data-key="Delete">⌫</button>
+        <button class="kbtn" data-key="Return" aria-label="回车">↵</button>
+        <button class="kbtn" data-key="Delete" aria-label="退格">⌫</button>
       </div>
       <div class="kbRow">
-        <button class="kbtn" data-mod="command">⌘</button>
-        <button class="kbtn" data-mod="option">⌥</button>
-        <button class="kbtn" data-mod="control">⌃</button>
-        <button class="kbtn" data-mod="shift">⇧</button>
+        <button class="kbtn" data-mod="command" aria-label="Command" aria-pressed="false">⌘</button>
+        <button class="kbtn" data-mod="option" aria-label="Option" aria-pressed="false">⌥</button>
+        <button class="kbtn" data-mod="control" aria-label="Control" aria-pressed="false">⌃</button>
+        <button class="kbtn" data-mod="shift" aria-label="Shift" aria-pressed="false">⇧</button>
         <button class="kbtn" data-key="Escape">Esc</button>
         <button class="kbtn" data-key="Tab">Tab</button>
         <button class="kbtn" data-combo="command:c">⌘C</button>
@@ -211,7 +300,7 @@ select.btn { appearance:none; -webkit-appearance:none }
 
     <div id="bar">
       <button class="btn on" id="modeBtn">触控板</button>
-      <button class="btn" id="kbBtn">⌨️ 键盘</button>
+      <button class="btn" id="kbBtn" aria-controls="kbDrawer" aria-expanded="false">⌨️ 键盘</button>
       <button class="btn" id="rclickBtn">右键</button>
       <select class="btn" id="dispSel" title="切换显示器"></select>
       <select class="btn" id="qualSel" title="画质">
@@ -242,7 +331,7 @@ select.btn { appearance:none; -webkit-appearance:none }
   let rendering = false, fpsCount = 0, lastFpsTs = performance.now();
 
   function applyTheme(theme) {
-    if (theme === 'classic' || theme === 'onePiece' || theme === 'naruto' || theme === 'titan') {
+    if (['classic', 'spongeBob', 'titan', 'onePiece', 'naruto', 'bleach'].includes(theme)) {
       document.documentElement.dataset.theme = theme;
     }
   }
@@ -254,11 +343,11 @@ select.btn { appearance:none; -webkit-appearance:none }
     positionCursor();
   }
 
-  function showBanner(msg) {
+  function showBanner(msg, tone = '') {
+    bannerEl.className = tone;
     bannerEl.textContent = msg;
-    bannerEl.style.display = 'block';
     clearTimeout(showBanner._t);
-    showBanner._t = setTimeout(() => bannerEl.style.display = 'none', 2600);
+    showBanner._t = setTimeout(() => { bannerEl.textContent = ''; }, 2600);
   }
 
   function fitKeyboardDrawer() {
@@ -348,7 +437,7 @@ select.btn { appearance:none; -webkit-appearance:none }
         updateDisplays(msg.displays || [], msg.selectedDisplay);
         updatePrivacy(!!msg.privacyActive, msg.disconnectSeconds || 0);
         updateModeLabel();
-        if (msg.warning) showBanner(msg.warning);
+        if (msg.warning) showBanner(msg.warning, 'warn');
       } else if (msg.type === 'auth_err') {
         errEl.textContent = msg.message || '访问码不正确';
         $('connectBtn').disabled = false;
@@ -362,7 +451,7 @@ select.btn { appearance:none; -webkit-appearance:none }
         updatePrivacy(!!msg.privacyActive, msg.disconnectSeconds || 0);
         if (msg.message) showBanner(msg.message);
       } else if (msg.type === 'error') {
-        showBanner(msg.message || '发生错误');
+        showBanner(msg.message || '发生错误', 'danger');
       }
     };
     ws.onclose = () => {
@@ -415,6 +504,7 @@ select.btn { appearance:none; -webkit-appearance:none }
     const open = kbDrawer.style.display === 'flex';
     kbDrawer.style.display = open ? 'none' : 'flex';
     $('kbBtn').classList.toggle('on', !open);
+    $('kbBtn').setAttribute('aria-expanded', String(!open));
     if (!open) textIn.focus();
     fitKeyboardDrawer();
   };
@@ -435,9 +525,10 @@ select.btn { appearance:none; -webkit-appearance:none }
   function currentMods() {
     return Object.keys(activeMods).filter(k => activeMods[k]);
   }
-  function clearMods() {
-    for (const k of Object.keys(activeMods)) activeMods[k] = false;
-    document.querySelectorAll('[data-mod]').forEach(b => b.classList.remove('on'));
+  function setModifier(button, pressed) {
+    activeMods[button.dataset.mod] = pressed;
+    button.classList.toggle('on', pressed);
+    button.setAttribute('aria-pressed', String(pressed));
   }
 
   $('sendTextBtn').onclick = () => {
@@ -454,14 +545,13 @@ select.btn { appearance:none; -webkit-appearance:none }
   });
 
   document.querySelectorAll('[data-mod]').forEach(b => {
-    b.onclick = () => {
-      const m = b.dataset.mod;
-      activeMods[m] = !activeMods[m];
-      b.classList.toggle('on', activeMods[m]);
-    };
+    b.onclick = () => setModifier(b, !activeMods[b.dataset.mod]);
   });
   document.querySelectorAll('[data-key]').forEach(b => {
-    b.onclick = () => { send({ type: 'key', key: b.dataset.key, modifiers: currentMods() }); clearMods(); };
+    b.onclick = () => {
+      send({ type: 'key', key: b.dataset.key, modifiers: currentMods() });
+      document.querySelectorAll('[data-mod]').forEach(mod => setModifier(mod, false));
+    };
   });
   document.querySelectorAll('[data-combo]').forEach(b => {
     b.onclick = () => {

@@ -1,13 +1,14 @@
 import SwiftUI
 
 enum SessionDestination: Hashable {
-    case deadline, reasons, followApp
+    case deadline, reasons, followApp, history
 
     var title: String {
         switch self {
         case .deadline: return tr("Set end time…", "设置截止时刻…")
         case .reasons: return tr("Why is my Mac awake?", "为什么在守候？")
         case .followApp: return tr("Follow an app this time…", "仅本次跟随应用…")
+        case .history: return tr("7-day watch history", "近 7 天守候记录")
         }
     }
 }
@@ -52,43 +53,12 @@ func sessionDateLabel(_ date: Date, locale: Locale) -> String {
     date.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale))
 }
 
-func parseSessionTime(_ input: String) -> DateComponents? {
-    let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        .folding(options: .widthInsensitive, locale: nil)
-    let digits = text.replacingOccurrences(of: ":", with: "")
-    guard (3...4).contains(digits.count),
-          digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
-    let hours = digits.dropLast(2), minutes = digits.suffix(2)
-    guard text == digits || text == "\(hours):\(minutes)",
-          let hour = Int(hours), hour < 24, let minute = Int(minutes), minute < 60 else { return nil }
-    return DateComponents(hour: hour, minute: minute, second: 0)
-}
-
-enum SessionDeadlineDay: CaseIterable {
-    case next, tomorrow
-
+extension SessionDeadlineDay {
     var title: String {
         switch self {
         case .next: return tr("Next occurrence", "最近一次")
         case .tomorrow: return tr("Tomorrow", "明天")
         }
-    }
-
-    func deadline(clock: DateComponents, after now: Date, calendar: Calendar = .current) -> Date? {
-        // Search civil time so "tomorrow" and repeated hours work across daylight-saving changes.
-        let today = calendar.startOfDay(for: now)
-        guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: today) else { return nil }
-        func occurrence(on day: Date) -> Date? {
-            let start = day.addingTimeInterval(-1)
-            for repeated in [Calendar.RepeatedTimePolicy.first, .last] {
-                if let date = calendar.nextDate(after: start, matching: clock, matchingPolicy: .strict,
-                                                repeatedTimePolicy: repeated, direction: .forward),
-                   calendar.isDate(date, inSameDayAs: day), date > now { return date }
-            }
-            return nil
-        }
-        if self == .next, let date = occurrence(on: today) { return date }
-        return occurrence(on: tomorrow)
     }
 }
 
@@ -176,16 +146,20 @@ struct SessionOptionsDetail: View {
         }
         .buttonStyle(.link)
 
-        PanelCard {
-            switch destination {
-            case .deadline:
-                DeadlineEditor { date in
+        switch destination {
+        case .history:
+            WatchHistoryView(model: model)
+        case .deadline:
+            PanelCard {
+                DeadlineEditor(keepDisplay: model.effectiveKeepDisplay) { date in
                     model.start(until: date)
                     form.sessionDestination = nil
                 }
-            case .followApp:
-                FollowAppPicker(triggers: model.triggers)
-            case .reasons:
+            }
+        case .followApp:
+            PanelCard { FollowAppPicker(triggers: model.triggers) }
+        case .reasons:
+            PanelCard {
                 Text(destination.title).font(.headline)
                 if !model.error.isEmpty {
                     Text(model.error).foregroundStyle(.secondary)
@@ -211,6 +185,7 @@ struct SessionOptionsDetail: View {
 }
 
 private struct DeadlineEditor: View {
+    let keepDisplay: Bool
     let apply: (Date) -> Void
     @ViewState private var day = SessionDeadlineDay.next
     @ViewState private var input = ""
@@ -246,6 +221,7 @@ private struct DeadlineEditor: View {
             Text((today ? tr("Today · ", "今天 · ") : tr("Tomorrow · ", "明天 · "))
                  + sessionDateLabel(deadline, locale: locale))
                 .font(.callout).monospacedDigit()
+            WatchCommandRow(command: .until(deadline, keepDisplay: keepDisplay), offersExamples: false)
         } else if clock == nil {
             Text(tr("Enter a 24-hour time, such as 1537 or 15:37.", "请输入 24 小时制时间，例如 1537 或 15:37。"))
                 .font(.callout).foregroundStyle(.secondary)

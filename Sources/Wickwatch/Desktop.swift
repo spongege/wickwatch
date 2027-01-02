@@ -1053,6 +1053,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
+    private func capturePanel(_ view: NSView, to destinations: [URL]) throws {
+        view.layoutSubtreeIfNeeded()
+        view.displayIfNeeded()
+        guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard !destinations.isEmpty else { return }
+        guard let png = bitmap.representation(using: .png, properties: [:]) else {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        for url in destinations { try png.write(to: url, options: .atomic) }
+    }
+
+    private func captureSessionPreview(themeName: String) async throws {
+        guard let theme = WickwatchTheme(rawValue: themeName), let previewPath else {
+            throw NSError(domain: "Wickwatch.UI", code: 3, userInfo: [
+                NSLocalizedDescriptionKey: "WICKWATCH_DOC_THEME needs a valid theme and --ui-check PNG"
+            ])
+        }
+        general.setAppearance(.light)
+        general.theme = theme
+        model.activateOrSwitchDuration(.thirty)
+        showControls(fromLantern: false, toggle: false)
+        // Give the hosting view a display cycle for its initial SwiftUI layout and onAppear updates.
+        try await Task.sleep(for: .milliseconds(300))
+        guard let panel, panel.isVisible, let view = panel.contentView, view.window === panel, !view.bounds.isEmpty,
+              form.page == .session, model.active, let command = model.currentWatchCommand,
+              command.argumentsText == "--for 30m" else {
+            throw NSError(domain: "Wickwatch.UI", code: 4, userInfo: [
+                NSLocalizedDescriptionKey: "The Session panel or its 30-minute command is unavailable"
+            ])
+        }
+        try capturePanel(view, to: [URL(fileURLWithPath: previewPath)])
+        print("Session preview: \(general.launchLanguage.rawValue) / \(theme.rawValue) / \(command.argumentsText)")
+    }
+
     private func checkThemePages(in window: ControlsWindow) async throws {
         let originalTheme = general.theme
         let originalAppearance = general.appearance
@@ -1081,11 +1118,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                         let state = "same window: \(panel === window), application active: \(NSApp.isActive), session active: \(model.active), theme: \(general.theme)"
                         throw NSError(domain: "Wickwatch.UI", code: 2, userInfo: [NSLocalizedDescriptionKey: "Lost \(page) in \(theme) / \(appearance) (\(state))"])
                     }
-                    view.layoutSubtreeIfNeeded()
-                    guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                        throw CocoaError(.fileReadCorruptFile)
-                    }
-                    view.cacheDisplay(in: view.bounds, to: bitmap)
                     var destinations: [URL] = []
                     if let output {
                         destinations.append(output.appendingPathComponent("\(theme.rawValue)-\(appearance.rawValue)-\(page).png"))
@@ -1093,12 +1125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                     if theme == .classic, appearance == .light, page == .session, let previewPath {
                         destinations.append(URL(fileURLWithPath: previewPath))
                     }
-                    if !destinations.isEmpty {
-                        guard let png = bitmap.representation(using: .png, properties: [:]) else {
-                            throw CocoaError(.fileWriteUnknown)
-                        }
-                        for url in destinations { try png.write(to: url) }
-                    }
+                    try capturePanel(view, to: destinations)
                 }
                 print("UI check: \(theme.rawValue) / \(appearance.rawValue), five panel pages rendered with the session active")
             }
@@ -1106,6 +1133,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     private func checkInterface() async {
+        if let theme = ProcessInfo.processInfo.environment["WICKWATCH_DOC_THEME"] {
+            do { try await captureSessionPreview(themeName: theme) }
+            catch { print("Session preview failed: \(error.localizedDescription)"); exit(1) }
+            NSApp.terminate(nil)
+            return
+        }
         guard panel == nil else { print("UI check failed: controls visible on launch"); exit(1) }
         guard await checkDocking() else { print("UI check failed: outside-edge docking, reveal, restart or menu lifetime"); exit(1) }
         guard checkContextMenusAndIndicator() else {

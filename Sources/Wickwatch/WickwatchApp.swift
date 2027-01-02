@@ -8,8 +8,8 @@ struct WickwatchApp {
         if arguments.first == "--wait-pid" {
             exit(ProcessWatch.run(arguments.dropFirst()))
         }
-        if arguments.first == "--for" {
-            exit(TimedSession.run(arguments.dropFirst()))
+        if let flag = arguments.first, flag == "--for" || flag == "--until" {
+            exit(TimedSession.run(flag: flag, arguments: Array(arguments.dropFirst())))
         }
         if arguments.first == "--run" {
             guard arguments.count > 1 else {
@@ -42,8 +42,12 @@ struct WickwatchApp {
             let help = """
             Wickwatch                         Open the menu bar app
             Wickwatch --for DURATION [--display]
-                                              Stay awake for 1 second to 12 hours
-                                              Examples: 30 (minutes), 90s, 45m, 2h
+                                              Stay awake for 1 second to 12 hours, or unlimited
+                                              Examples: 30 (minutes), 90s, 45m, 2h, unlimited
+            Wickwatch --until HH:MM [--tomorrow | --on YYYY-MM-DD] [--display]
+                                              Until the next local time, or a specified local date
+            Wickwatch --until YYYY-MM-DDTHH:MM:SSZ [--display]
+                                              Until an exact UTC timestamp
             Wickwatch --run COMMAND [ARG ...]  Stay awake while a command runs
             Wickwatch --wait-pid PID          Stay awake until a process exits
             Wickwatch --restore-displays      Reconnect soft-disconnected physical displays
