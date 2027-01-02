@@ -1,13 +1,13 @@
 # 在浏览器中控制 Mac
 
-从同一 Release 下载 `Wickwatch-0.9.0-Browser.zip` 和对应校验文件。在控制电脑校验并解压后，从**含 Tools/ 子目录的解压目录**打开终端。「连接」页可以复制带有目标主机的完整命令。首次运行会安装控制端，后续运行会打开原安装。
+从同一 Release 下载 `Wickwatch-0.9.1-Browser.zip` 和对应校验文件。在控制电脑校验并解压后，从**含 Tools/ 子目录的解压目录**打开终端。「连接」页可以复制带有目标主机的完整命令。首次运行会安装控制端，后续运行会打开原安装。
 
 ```sh
 python3 Tools/Browser/install.py --connect studio.local
 ```
 
 
-[English](browser.md) · [桌面应用指南](https://github.com/spongege/wickwatch/blob/v0.9.0/docs/guide.zh-CN.md)
+[English](browser.md) · [桌面应用指南](https://github.com/spongege/wickwatch/blob/v0.9.1/docs/guide.zh-CN.md)
 
 可选控制端运行在**你面前的那台电脑**上。它在浏览器中显示另一台 Mac 的桌面，并发送键鼠输入。目标 Mac 继续使用已有的 macOS「屏幕共享」。控制端经局域网或现有私有 VPN 连接到一个指定的主机名或 IP。Wickwatch 桌面应用和守候会话可以独立运行。
 

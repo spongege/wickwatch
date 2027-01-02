@@ -2,14 +2,14 @@
 
 [简体中文](guide.zh-CN.md) · [Project overview](../README.md) · [Downloads](https://github.com/spongege/wickwatch/releases/latest)
 
-This guide covers **Wickwatch 0.9.0 (build 15)**. Use **Session** to set an end time, copy a watch command or review the last seven days of watches. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
+This guide covers **Wickwatch 0.9.1 (build 16)**. Use **Session** to set an end time, copy a watch command or review the last seven days of watches. **Display** controls physical and virtual screens. **Smart** manages agent detection and recurring app or power rules. **Connect** offers the built-in browser remote and native VNC addresses. **Settings** controls the theme, desktop lantern, shortcuts and launch preferences.
 
 ## 1. Install, update and reopen
 
 1. Check **Apple menu → About This Mac**: download `arm64` for Apple silicon or `x86_64` for Intel (both require macOS 14 or later), along with the matching `.sha256` file from the same release.
 2. Verify the download before unzipping:
    ```sh
-   shasum -a 256 -c Wickwatch-0.9.0-macOS-arm64.zip.sha256
+   shasum -a 256 -c Wickwatch-0.9.1-macOS-arm64.zip.sha256
    # Verify signature structure after installing
    codesign --verify --strict /Applications/Wickwatch.app
    ```
@@ -65,7 +65,7 @@ Open **Session → 7-day watch history** or right-click either icon and choose *
 
 Local midnight splits an overnight watch. For example, a watch from 23:40 yesterday to 00:30 today contributes 20 minutes to yesterday and 30 minutes to today. If the Mac sleeps, the interval closes. A new interval starts on wake if the desktop watch is still active, so time asleep is excluded.
 
-History stays on this Mac and includes manual and automatic desktop watches. Detailed intervals begin with the first desktop watch after installing or upgrading to 0.9.0. Earlier versions saved daily totals without start or end times. Standalone terminal watches create no history entries.
+History stays on this Mac and includes manual and automatic desktop watches. Detailed intervals begin with the first desktop watch after installing or upgrading to 0.9.1. Earlier versions saved daily totals without start or end times. Standalone terminal watches create no history entries.
 
 ### Scenes and reminders
 
@@ -173,7 +173,7 @@ wick=/Applications/Wickwatch.app/Contents/MacOS/Wickwatch
 
 ## 9. Capability reference
 
-| Area | Available in v0.9.0 | Scope & boundaries |
+| Area | Available in v0.9.1 | Scope & boundaries |
 | --- | --- | --- |
 | Manual watch | Duration presets, local end times, copyable commands, scenes, +15/+30-minute extensions, optional notification and delayed start. | macOS still controls explicit sleep, shutdown and lid behavior. |
 | Watch history | Start and end times, durations and active intervals over the last seven local dates. | Recorded by the desktop app on this Mac. |

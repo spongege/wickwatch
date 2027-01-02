@@ -123,7 +123,7 @@ final class GeneralSettingsModel: ObservableObject {
     private let now: () -> Date
     private var running = false
     private var timer: Timer?
-    private var request: Task<Void, Never>?
+    private(set) var request: Task<Void, Never>?
     private var token: UUID?
     private var automaticRequest = false
     @Published private(set) var automatic: Bool

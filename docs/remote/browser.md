@@ -1,13 +1,13 @@
 # Control a Mac in a browser
 
-Download `Wickwatch-0.9.0-Browser.zip` and its checksum from the same release. After verifying and unzipping on the controlling computer, open a terminal **in the extracted directory that contains Tools/**. Wickwatch’s Connect page can copy a command with the selected host already filled in. The command installs the viewer on first use and starts the existing installation on later runs.
+Download `Wickwatch-0.9.1-Browser.zip` and its checksum from the same release. After verifying and unzipping on the controlling computer, open a terminal **in the extracted directory that contains Tools/**. Wickwatch’s Connect page can copy a command with the selected host already filled in. The command installs the viewer on first use and starts the existing installation on later runs.
 
 ```sh
 python3 Tools/Browser/install.py --connect studio.local
 ```
 
 
-[简体中文](browser.zh-CN.md) · [Desktop app guide](https://github.com/spongege/wickwatch/blob/v0.9.0/docs/guide.md)
+[简体中文](browser.zh-CN.md) · [Desktop app guide](https://github.com/spongege/wickwatch/blob/v0.9.1/docs/guide.md)
 
 Run the optional controller on the computer **you will sit at**. Its browser displays the remote Mac and sends mouse and keyboard input. The remote Mac uses its existing macOS Screen Sharing service. The controller connects to one fixed hostname or IP on your LAN or an existing private VPN. The desktop app and its wake sessions can run independently of this tool.
 

@@ -1,10 +1,10 @@
 # Wickwatch · 守芯
 
-[English](README.md) · [下载 macOS 版](https://github.com/spongege/wickwatch/releases/latest) · [性能实测](docs/performance.md) · [详细使用手册](docs/guide.zh-CN.md) · [0.9.0 更新说明](docs/releases/v0.9.0.md)
+[English](README.md) · [下载 macOS 版](https://github.com/spongege/wickwatch/releases/latest) · [性能实测](docs/performance.md) · [详细使用手册](docs/guide.zh-CN.md) · [0.9.1 更新说明](docs/releases/v0.9.1.md)
 
 Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或远程操作时，可以从桌面或菜单栏开始限时守候，也可以让运行中的应用或外接电源自动保持 Mac 唤醒。需要防窥时，Wickwatch 可将桌面移到虚拟 HiDPI 显示器，再断开物理屏。
 
-<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.0/panel.png" width="436" alt="macOS 上 Wickwatch 0.9.0 的简体中文守候面板，使用海绵宝宝主题"></p>
+<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.1/panel.png" width="436" alt="macOS 上 Wickwatch 0.9.1 的简体中文守候面板，使用海绵宝宝主题"></p>
 
 ## 主题
 
@@ -27,7 +27,7 @@ Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或�
 ## 安装
 
 1. 从同一版 Release 下载 macOS 应用 ZIP 和对应的 `.sha256` 校验文件。Apple 芯片选 `arm64`，Intel 芯片选 `x86_64`。系统要求 macOS 14 或更新版本。
-2. 在下载目录运行 `shasum -a 256 -c Wickwatch-0.9.0-macOS-arm64.zip.sha256` 校验安装包。
+2. 在下载目录运行 `shasum -a 256 -c Wickwatch-0.9.1-macOS-arm64.zip.sha256` 校验安装包。
 3. 解压，将 **Wickwatch.app** 移至「应用程序」并打开。首次启动时手动守候与自动检测默认关闭。
 
 发布包采用 ad-hoc 签名，未经 Apple 公证。首次打开下载的应用时，macOS 可能要求你在「系统设置 → 隐私与安全性」确认。[Apple 关于打开下载应用的说明](https://support.apple.com/zh-cn/102445)
@@ -62,7 +62,7 @@ Wickwatch 是一款原生 macOS 桌面提灯。跑构建、等编程 Agent 或�
 
 在「连接」页选择 Bonjour 名称、局域网 IP 或可达的 VPN 地址；顶部状态胶囊会即时检测本机 `5900` 端口是否监听，省去排错猜谜。复制 `vnc://` 地址或出示二维码供另一台 Mac 或 VNC 客户端连接。
 
-如需在浏览器中控制，在**操作电脑（macOS 或 Linux）**下载 **Wickwatch-0.9.0-Browser.zip** 及校验文件，核对解压后运行被控 Mac「连接」页复制的命令。
+如需在浏览器中控制，在**操作电脑（macOS 或 Linux）**下载 **Wickwatch-0.9.1-Browser.zip** 及校验文件，核对解压后运行被控 Mac「连接」页复制的命令。
 
 ```sh
 python3 Tools/Browser/install.py --connect 'studio.local'

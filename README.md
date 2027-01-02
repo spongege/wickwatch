@@ -1,10 +1,10 @@
 # Wickwatch · 守芯
 
-[简体中文](README.zh-CN.md) · [Download for macOS](https://github.com/spongege/wickwatch/releases/latest) · [Performance measurements](docs/performance.md) · [Detailed guide](docs/guide.md) · [0.9.0 release notes](docs/releases/v0.9.0.md)
+[简体中文](README.zh-CN.md) · [Download for macOS](https://github.com/spongege/wickwatch/releases/latest) · [Performance measurements](docs/performance.md) · [Detailed guide](docs/guide.md) · [0.9.1 release notes](docs/releases/v0.9.1.md)
 
 Wickwatch is a native macOS app that keeps your Mac awake while a build, a coding agent or a remote session is running. Start a timed session from the desktop lantern or menu bar, or let an app or AC power keep watch. For remote work, Wickwatch can move the desktop to a virtual HiDPI display and disconnect the physical screens.
 
-<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.0/panel-en.png" width="436" alt="Wickwatch 0.9.0 Session panel on macOS in English with the Bleach theme"></p>
+<p align="center"><img src="https://github.com/spongege/wickwatch/releases/download/v0.9.1/panel-en.png" width="436" alt="Wickwatch 0.9.1 Session panel on macOS in English with the Bleach theme"></p>
 
 ## Themes
 
@@ -27,7 +27,7 @@ SpongeBob pairs a yellow face and red tie with a turquoise undersea backdrop. Bl
 ## Install
 
 1. Download a macOS app ZIP and its matching `.sha256` file from the same release. Choose `arm64` for Apple silicon or `x86_64` for an Intel Mac. Requires macOS 14 or later.
-2. In your download directory, verify the archive with `shasum -a 256 -c Wickwatch-0.9.0-macOS-arm64.zip.sha256`.
+2. In your download directory, verify the archive with `shasum -a 256 -c Wickwatch-0.9.1-macOS-arm64.zip.sha256`.
 3. Unzip, move **Wickwatch.app** to **Applications**, and open it. The desktop lantern and menu bar icon appear. Manual sessions and automatic detection start off on first launch.
 
 Release builds use an ad-hoc signature and do not have Apple notarization. macOS may ask you to authorize opening the downloaded app. [Apple’s guidance for downloaded apps](https://support.apple.com/en-us/102445)
@@ -62,7 +62,7 @@ Click either icon to toggle the panel. Right-click or Control-click for a countd
 
 Select a Bonjour name, LAN IP, or routable VPN address in **Connect**. The header badge probes loopback port `5900` on demand so you know immediately whether macOS Screen Sharing is listening. Copy the `vnc://` URL or show its QR code for native macOS Screen Sharing or compatible VNC clients.
 
-For browser control, download **Wickwatch-0.9.0-Browser.zip** and its `.sha256` on the **controlling Mac or Linux computer**, verify and unzip it, then run the command copied from **Connect → Copy browser setup command**.
+For browser control, download **Wickwatch-0.9.1-Browser.zip** and its `.sha256` on the **controlling Mac or Linux computer**, verify and unzip it, then run the command copied from **Connect → Copy browser setup command**.
 
 ```sh
 python3 Tools/Browser/install.py --connect 'studio.local'

@@ -102,7 +102,8 @@ struct GeneralSettingsTests {
     }
 
     private actor Source {
-        enum Answer { case tag(String), offline, delayed }
+        typealias PendingReply = CheckedContinuation<String, Never>
+        enum Answer { case tag(String), offline, delayed(AsyncStream<PendingReply>.Continuation) }
         private var answers: [Answer]
         private(set) var calls = 0
         init(_ answers: [Answer]) { self.answers = answers }
@@ -112,9 +113,8 @@ struct GeneralSettingsTests {
             switch answers.removeFirst() {
             case let .tag(tag): return tag
             case .offline: throw URLError(.notConnectedToInternet)
-            case .delayed:
-                try await Task.sleep(for: .seconds(30))
-                return "v99.0.0"
+            case let .delayed(pending):
+                return await withCheckedContinuation { reply in _ = pending.yield(reply) }
             }
         }
     }
@@ -133,7 +133,8 @@ struct GeneralSettingsTests {
         #expect(!first.automatic && !first.hasScheduledCheck && !first.checking)
         first.setAutomatic(true)
         first.checkNow()
-        await settle(first)
+        let automatic = try #require(first.request)
+        await automatic.value
         #expect(await source.calls == 1)
         #expect(first.availableTag == "v1.10.0" && first.checkedAt == time)
         #expect(first.hasScheduledCheck)
@@ -148,7 +149,8 @@ struct GeneralSettingsTests {
         time = time.addingTimeInterval(1)
         let expired = make()
         expired.start()
-        await settle(expired)
+        let offline = try #require(expired.request)
+        await offline.value
         #expect(await source.calls == 2)
         #expect(expired.failed && expired.availableTag == "v1.10.0")
         expired.stop()
@@ -156,7 +158,8 @@ struct GeneralSettingsTests {
         restored.start()
         #expect(restored.failed && restored.checkedAt == time && restored.hasScheduledCheck)
         restored.checkNow()
-        await settle(restored)
+        let retry = try #require(restored.request)
+        await retry.value
         #expect(await source.calls == 3)
         #expect(!restored.failed && restored.availableTag == "v1.10.1")
         restored.setAutomatic(false)
@@ -168,34 +171,36 @@ struct GeneralSettingsTests {
         let domain = "Wickwatch.update-tests." + UUID().uuidString
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
-        let source = Source([.delayed, .tag("v1.0.0"), .delayed])
+        let (pending, replies) = AsyncStream<Source.PendingReply>.makeStream()
+        defer { replies.finish() }
+        var requests = pending.makeAsyncIterator()
+        let source = Source([.delayed(replies), .tag("v1.0.0"), .delayed(replies)])
         let model = GeneralSettingsModel(prefs: prefs, version: "1.0.0", applyAppearance: { _ in }, lookup: { try await source.fetch() })
         model.start()
         model.setAutomatic(true)
-        await waitForCalls(1, source)
+        let automatic = try #require(model.request)
+        let firstReply = await requests.next()
+        let cancelledAutomatic = try #require(firstReply)
         model.setAutomatic(false)
-        #expect(!model.checking && !model.hasScheduledCheck && model.checkedAt == nil)
+        #expect(automatic.isCancelled && !model.checking && !model.hasScheduledCheck && model.checkedAt == nil)
         model.checkNow()
-        await settle(model)
+        let replacement = try #require(model.request)
+        await replacement.value
+        // A transport can still deliver a response after cancellation.
+        cancelledAutomatic.resume(returning: "v99.0.0")
+        await automatic.value
         #expect(model.availableTag == nil && model.latestTag == "v1.0.0")
-        let verifiedAt = model.checkedAt
+        let verifiedAt = try #require(model.checkedAt)
         model.checkNow()
-        await waitForCalls(3, source)
+        let manual = try #require(model.request)
+        let lastReply = await requests.next()
+        let cancelledManual = try #require(lastReply)
         model.cancelAndReschedule()
-        #expect(!model.checking && model.checkedAt == verifiedAt && !model.failed)
+        cancelledManual.resume(returning: "v99.0.0")
+        await manual.value
+        #expect(manual.isCancelled && !model.checking && model.checkedAt == verifiedAt && !model.failed)
+        #expect(model.latestTag == "v1.0.0")
+        #expect(await source.calls == 3)
         model.stop()
-    }
-
-    private func waitForCalls(_ minimum: Int, _ source: Source) async {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while await source.calls < minimum, ContinuousClock.now < deadline {
-            try? await Task.sleep(for: .milliseconds(5))
-        }
-    }
-
-    private func settle(_ model: GeneralSettingsModel) async {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while model.checking, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(!model.checking)
     }
 }
