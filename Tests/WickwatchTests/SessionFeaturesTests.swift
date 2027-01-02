@@ -4,10 +4,12 @@ import Testing
 
 @MainActor
 private final class FakeReminderDelivery: SessionReminderDelivery {
+    typealias Request = (id: String, deadline: Date, due: Date)
     var onExtend: ((String) -> Void)?
     var allowed = true
     var prompts: [Bool] = []
-    var requests: [(id: String, deadline: Date, due: Date)] = []
+    private(set) var requestCount = 0
+    let scheduled = AsyncStream<Request>.makeStream()
     var removed: [String] = []
 
     func isAllowed(requestIfNeeded: Bool) async throws -> Bool {
@@ -17,20 +19,26 @@ private final class FakeReminderDelivery: SessionReminderDelivery {
 
     func clearStale(keeping: @escaping @MainActor (String) -> Bool) {}
     func schedule(id: String, deadline: Date, due: Date) async throws {
-        requests.append((id, deadline, due))
+        requestCount += 1
+        scheduled.continuation.yield((id, deadline, due))
     }
     func cancel(id: String) { removed.append(id) }
 }
 
 @MainActor
 struct SessionFeaturesTests {
-    @Test func deadlineAndSceneOverridesSurviveAutomaticHandoffWithoutEditingPreferences() async throws {
+    @Test func deadlineAndSceneOverridesSurviveAutomaticHandoffWithoutEditingPreferences() throws {
         let domain = "Wickwatch.feature-tests." + UUID().uuidString
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
+        prefs.set(false, forKey: "protect") // The scene deadline is the only pending wake.
         let monitor = SmartTriggerMonitor(prefs: prefs, readACPower: { true }, readRunningBundleIDs: { [] })
         monitor.keepAwakeOnAC = true
-        let model = LampState(prefs: prefs, triggers: monitor, powerLimited: { _ in false })
+        let start = Date()
+        var elapsed: TimeInterval = 0
+        let model = LampState(prefs: prefs, triggers: monitor,
+                              scanTime: { ScanInstant(date: start.addingTimeInterval(elapsed), uptime: elapsed) },
+                              powerLimited: { _ in false })
         defer { model.stop() }
         model.launch()
         #expect(model.active && model.hold == .trigger)
@@ -51,9 +59,13 @@ struct SessionFeaturesTests {
         model.keepDisplay = true
         model.startScene(.background)
         #expect(model.keepDisplay && !model.effectiveKeepDisplay && model.effectiveCompanion)
-        model.start(until: Date().addingTimeInterval(0.15))
-        await settle { model.scene == nil }
-        #expect(model.hold == .trigger && !model.manual && model.effectiveKeepDisplay)
+        let sceneEnd = start.addingTimeInterval(3_600)
+        model.start(until: sceneEnd)
+        let expirationTimer = try #require(model.clock)
+        #expect(expirationTimer.isValid && expirationTimer.fireDate == sceneEnd)
+        elapsed = 3_600
+        expirationTimer.fire()
+        #expect(model.scene == nil && model.hold == .trigger && !model.manual && model.effectiveKeepDisplay)
     }
 
     @Test func automaticPauseKeepsManualDeadlineAndReevaluatesLiveConditions() throws {
@@ -190,21 +202,26 @@ struct SessionFeaturesTests {
         let prefs = try #require(UserDefaults(suiteName: domain))
         defer { prefs.removePersistentDomain(forName: domain) }
         let transport = FakeReminderDelivery()
+        var requests = transport.scheduled.stream.makeAsyncIterator()
+        defer { transport.scheduled.continuation.finish() }
         let model = LampState(prefs: prefs)
         defer { model.stop() }
         model.prepareSessionReminders { transport }
         model.launch()
         let deadline = Date().addingTimeInterval(601)
         model.start(until: deadline)
-        #expect(transport.prompts.isEmpty && transport.requests.isEmpty)
+        #expect(transport.prompts.isEmpty && transport.requestCount == 0)
         model.setRemindersEnabled(true)
-        await settle { !transport.requests.isEmpty }
-        let first = try #require(transport.requests.first)
+        let permission = try #require(model.reminderPermissionRequest)
+        await permission.value
+        try #require(model.remindersEnabled && model.active)
+        let firstRequest = await requests.next()
+        let first = try #require(firstRequest)
         #expect(transport.prompts == [true])
         #expect(first.deadline == deadline && first.due == deadline.addingTimeInterval(-300))
         transport.onExtend?(first.id)
-        await settle { transport.requests.count == 2 }
-        let second = try #require(transport.requests.last)
+        let secondRequest = await requests.next()
+        let second = try #require(secondRequest)
         #expect(transport.removed.contains(first.id))
         #expect(model.end == deadline.addingTimeInterval(900))
         transport.onExtend?(first.id)
@@ -213,7 +230,7 @@ struct SessionFeaturesTests {
         transport.onExtend?(second.id)
         #expect(!model.manual && transport.removed.contains(second.id))
         model.start(until: Date().addingTimeInterval(120))
-        #expect(transport.requests.count == 2)
+        #expect(transport.requestCount == 2)
         model.setRemindersEnabled(false)
         #expect(!prefs.bool(forKey: "sessionEndReminder"))
     }
@@ -228,13 +245,8 @@ struct SessionFeaturesTests {
         let model = LampState(prefs: prefs)
         defer { model.stop() }
         model.prepareSessionReminders { transport }
-        await settle { !model.remindersEnabled }
-        #expect(transport.prompts == [false] && !model.reminderMessage.isEmpty)
-    }
-
-    private func settle(until condition: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !condition(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(5)) }
-        #expect(condition())
+        let permission = try #require(model.reminderPermissionRequest)
+        await permission.value
+        #expect(!model.remindersEnabled && transport.prompts == [false] && !model.reminderMessage.isEmpty)
     }
 }

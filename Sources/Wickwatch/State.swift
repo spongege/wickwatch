@@ -97,7 +97,7 @@ final class LampState: ObservableObject {
     @Published private(set) var reminderMessage = ""
     private var makeReminderDelivery: (@MainActor () -> any SessionReminderDelivery)?
     private var reminders: SessionReminders?
-    private var reminderPermissionRequest: Task<Void, Never>?
+    private(set) var reminderPermissionRequest: Task<Void, Never>?
     private var reminderAuthorized = false
 
     var effectiveCompanion: Bool { companion && scene != .presentation }
